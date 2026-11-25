@@ -130,6 +130,14 @@ git diff v0.2.13-alpha -- inkbridge.koplugin   # 与迁移前的基线对比
 把 `inkbridge.koplugin/` 整个目录放进 KOReader 的 `plugins/` 下,重启 KOReader,
 在顶栏独立的「桥」页签里使用墨桥功能。
 
+### 安卓夜间圆角兼容（0.3.34-alpha）
+
+Android 的 Blitbuffer C 绘制忽略 `inverse` 标记，在 framebuffer 输出时统一反色；RGB 圆角因缺少对应 C 实现而退回 Lua 逐像素绘制，该路径使用 `inverse`，会与矩形中间部分产生相反颜色。灰度日间和桌面绘制路径不受同样机制影响。
+
+`inkbridge_material.lua` 仅包装墨桥自身卡片、按钮和弹窗实例的 `paintTo`。Android、反色标记开启且 C 绘制启用时，在同步绘制期间临时清除标记，完成或异常后恢复；嵌套绘制只切换一次，重复包装不叠加。纯 Lua 绘制和其他设备直接使用原路径，不修改全局控件原型、配色或设置。
+
+完整回归及真实 KOReader 组件在 Android 绘制路径下的隔离复现见 [圆角修复验证](research/android-rounded-validation-2026-11-25.md)。这是 WSL 真实运行时加 Android 绘制路径模拟，尚无安卓设备回测结果。
+
 ### 阅读中的进度选择（0.3.33-alpha）
 
 `WebDAV.choose_history` 使用 `Material.recordList` 的无图标纵向卡片，展示章节、时间／设备和两行原文选段。先显示列表，再分次只读获取最近三条记录；完整 book_id 相符才通过原跳转规划核验本机目标，从目录读取真实章节，从核验过的原文位置延展至最多 100 字。无法核验时保留记录自带短锚点，章节明确提示无法核验。静读天下附加项通过已有字符坐标还原与唯一正文核验生成预览，选择仍走原导入确认。

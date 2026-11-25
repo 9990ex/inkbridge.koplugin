@@ -6,7 +6,7 @@
 
 ## 硬性要求
 
-1. **改任何 Lua 代码后必须跑完整回归测试**（1993 条断言，用桩替换 KOReader 的界面/网络模块，
+1. **改任何 Lua 代码后必须跑完整回归测试**（2007 条断言，用桩替换 KOReader 的界面/网络模块，
    **不需要设备**）：
 
    ```bash
@@ -26,7 +26,7 @@
    luajit tests/calendar_spec.lua   # 23 条 离线农历、公农历对照、闰月、非法日期及支持边界
    luajit tests/home_preview_spec.lua # 19 条 原书章节与正文选段、唯一锚点、标题与空章、跨文件续文、UTF8、分批读取、取消及原书身份变化守卫
    luajit tests/book_files_spec.lua # 31 条 本地文件改名、阅读数据与历史迁移、保留保护、两种删除、名称与身份校验、操作失败与缓存隔离
-    luajit tests/material_spec.lua # 47 条 圆形图标与间距、去除反色、统一高度、模态层级、窄屏、卡片章节摘要、分页与返回、无图标进度选择与取消
+    luajit tests/material_spec.lua # 61 条 圆形图标与间距、去除反色、统一高度、模态层级、窄屏、卡片章节摘要、分页与返回、无图标进度选择与取消、安卓夜间圆角反色及异常恢复
    luajit tests/book_metadata_spec.lua # 50 条 本机元数据、身份校验、回读、四字段保存、内嵌改名与失败保护、改名后保留草稿
     ```
 

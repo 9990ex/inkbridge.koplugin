@@ -5,6 +5,25 @@ local function colors()
     local B = require("ffi/blitbuffer")
     return B.COLOR_WHITE, B.COLOR_BLACK, B.COLOR_DARK_GRAY, B.gray and B.gray(0.06) or B.COLOR_LIGHT_GRAY
 end
+local function androidNightSafe(widget)
+    local Device = require("device")
+    if not (Device.isAndroid and Device:isAndroid()) or widget.material_android_night_safe
+        or type(widget.paintTo) ~= "function" then return widget end
+    local paint = widget.paintTo
+    widget.paintTo = function(self, bb, x, y)
+        local inverse = bb:getInverse()
+        if inverse == 0 or not bb:canUseCbb() then return paint(self, bb, x, y) end
+        -- Android 的 C 绘制忽略 inverse，最终输出才反色；RGB 圆角走 Lua 时却会再反一次。
+        -- 仅在本控件同步绘制期间统一两条路径，嵌套控件直接透传，异常也必须恢复原标记。
+        bb:setInverse(0)
+        local ok, result = pcall(paint, self, bb, x, y)
+        bb:setInverse(inverse)
+        if not ok then error(result, 0) end
+        return result
+    end
+    widget.material_android_night_safe = true
+    return widget
+end
 function M.iconFor(text)
     text = tostring(text or "")
     for _, pair in ipairs({
@@ -29,18 +48,18 @@ end
 function M.card(widget, opts)
     opts = opts or {}
     local white, black, _, surface = colors()
-    return require("ui/widget/container/framecontainer"):new{
+    return androidNightSafe(require("ui/widget/container/framecontainer"):new{
         padding = px(opts.padding or 16), margin = 0, bordersize = opts.outline and px(1) or 0,
         radius = px(opts.radius or 20), color = require("ffi/blitbuffer").gray and require("ffi/blitbuffer").gray(0.30) or black,
         background = opts.tonal and surface or white, widget,
-    }
+    })
 end
 function M.quietButton(button)
     -- 仅关闭本插件按钮的按压反色；回调、禁用、长按和按键逻辑仍由原生Button处理。
     button._doFeedbackHighlight = function() end
     button._undoFeedbackHighlight = function() end
     button.material_quiet = true
-    return button
+    return androidNightSafe(button)
 end
 function M.button(opts)
     local Button = require("ui/widget/button")
@@ -376,7 +395,7 @@ function M.widget(kind)
             for _, child in ipairs(node) do quietChildren(child) end
         end
         quietChildren(widget)
-        return widget
+        return androidNightSafe(widget)
     end }
 end
 return M

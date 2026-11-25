@@ -8,11 +8,12 @@ local Widget = {}
 function Widget:extend(o) return setmetatable(o or {}, { __index = self }) end
 function Widget:new(o) return setmetatable(o or {}, { __index = self }) end
 function Widget:getSize() return { w = self.width or 40, h = self.height or 24 } end
-local W, H, scale = 600, 900, 1
+function Widget:paintTo(bb, x, y) return bb:draw(self, x, y) end
+local W, H, scale, android = 600, 900, 1, false
 local color = { invert = function(self) return self end }
 package.preload["ffi/blitbuffer"] = function() return { COLOR_WHITE = color, COLOR_BLACK = color,
     COLOR_DARK_GRAY = color, COLOR_LIGHT_GRAY = color, gray = function() return color end } end
-package.preload["device"] = function() return { screen = {
+package.preload["device"] = function() return { isAndroid = function() return android end, screen = {
     getWidth = function() return W end, getHeight = function() return H end,
     scaleBySize = function(_, n) return n * scale end }, input = { group = { Back = { "Esc" } } } } end
 package.preload["ui/font"] = function() return { getFace = function(_, _, size) return { size = size } end } end
@@ -149,5 +150,56 @@ selection.items = { records[1] }; selection.number = 1
 panel = M.recordList(selection)
 check("单页进度选择只保留无图标取消按钮", #panel.layout[#panel.layout] == 1
     and panel.layout[#panel.layout][1].text == "取消" and not panel.layout[#panel.layout][1].material_icon)
+
+-- Android 的 C 绘制忽略 inverse，RGB 圆角的 Lua 分支却会使用它；只在此组合统一状态。
+local native_paint = Widget.paintTo
+local buffer = { inverse = 1, cbb = true, changes = {} }
+function buffer:getInverse() return self.inverse end
+function buffer:setInverse(value) self.changes[#self.changes + 1] = value; self.inverse = value end
+function buffer:canUseCbb() return self.cbb end
+function buffer:draw(widget, x, y)
+    self.observed, self.x, self.y = self.inverse, x, y
+    self.center, self.corner = 225, self.inverse == 1 and 30 or 225
+    if self.raise then error("圆角绘制失败") end
+    if widget[1] and widget[1].paintTo then widget[1]:paintTo(self, x, y) end
+    return "painted"
+end
+local function reset(inverse, cbb)
+    buffer.inverse, buffer.cbb, buffer.changes = inverse, cbb, {}
+    buffer.observed, buffer.raise = nil, false
+end
+android = true
+local rounded = M.card(Widget:new{})
+local painted = rounded:paintTo(buffer, 4, 6)
+check("安卓夜间RGB圆角与中间颜色一致", buffer.center == buffer.corner)
+check("安卓C绘制期间禁用重复反色", buffer.observed == 0)
+check("绘制完成恢复缓冲区反色标记", buffer.inverse == 1 and #buffer.changes == 2)
+check("圆角兼容层保留坐标和返回值", painted == "painted" and buffer.x == 4 and buffer.y == 6)
+reset(1, true)
+local android_button = M.button{ text = "刷新记录" }
+local button_paint = android_button.paintTo
+M.quietButton(android_button)
+check("重复包装不会叠加圆角兼容层", android_button.paintTo == button_paint)
+android_button:paintTo(buffer, 0, 0)
+check("安卓按钮覆盖同一圆角兼容路径", buffer.observed == 0 and buffer.inverse == 1)
+reset(1, true)
+M.widget("infomessage"):new{ text = "提示" }:paintTo(buffer, 0, 0)
+check("安卓原生包装弹窗覆盖圆角兼容路径", buffer.observed == 0 and buffer.inverse == 1)
+reset(1, true)
+M.card(M.card(Widget:new{})):paintTo(buffer, 0, 0)
+check("嵌套卡片只切换一次反色标记", #buffer.changes == 2 and buffer.observed == 0 and buffer.inverse == 1)
+reset(1, true); buffer.raise = true
+local paint_ok, paint_error = pcall(function() rounded:paintTo(buffer, 0, 0) end)
+check("绘制异常仍恢复缓冲区状态", not paint_ok and buffer.inverse == 1)
+check("绘制异常保留原始错误", tostring(paint_error):find("圆角绘制失败", 1, true) ~= nil)
+reset(0, true); rounded:paintTo(buffer, 0, 0)
+check("安卓日间绘制不切换标记", buffer.observed == 0 and #buffer.changes == 0)
+reset(1, false); rounded:paintTo(buffer, 0, 0)
+check("纯Lua绘制保留其原生反色行为", buffer.observed == 1 and #buffer.changes == 0)
+android = false
+reset(1, true); M.card(Widget:new{}):paintTo(buffer, 0, 0)
+check("桌面与电子书设备不改变原绘制状态", buffer.observed == 1 and #buffer.changes == 0)
+reset(1, true); Widget:new{}:paintTo(buffer, 0, 0)
+check("兼容修复不修改全局控件原型", Widget.paintTo == native_paint and buffer.observed == 1 and #buffer.changes == 0)
 print(string.format("合计：%d 通过，%d 失败", passed, failed))
 os.exit(failed == 0 and 0 or 1)

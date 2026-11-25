@@ -1,0 +1,144 @@
+{
+  "runtime": "KOReader v2026.07.1 / WSL SDL with native Android Blitbuffer branch",
+  "full_regression": {
+    "groups": 18,
+    "passed": 2007,
+    "failed": 0
+  },
+  "scenes": [
+    {
+      "platform": "android",
+      "inverse": 1,
+      "cbb": true,
+      "height": 720,
+      "width": 420,
+      "version": "after",
+      "scene": "narrow-android-night-after",
+      "samples": 32,
+      "android_night_corner_mismatches": 0,
+      "raw_sha256": "48c43db02ac4814c29e5d6d807f1c97e3faee14df48c5c9e1f9b55891865285d"
+    },
+    {
+      "cbb": true,
+      "height": 720,
+      "width": 420,
+      "platform": "android",
+      "inverse": 1,
+      "version": "before",
+      "scene": "narrow-android-night-before",
+      "samples": 32,
+      "android_night_corner_mismatches": 32,
+      "raw_sha256": "d742ed47152d43d279be4469894b7028800eb0678ad5e2536bba194e6510d958"
+    },
+    {
+      "platform": "android",
+      "height": 720,
+      "width": 420,
+      "version": "after",
+      "inverse": 0,
+      "cbb": true,
+      "scene": "narrow-day-after",
+      "samples": 32,
+      "android_night_corner_mismatches": null,
+      "raw_sha256": "48c43db02ac4814c29e5d6d807f1c97e3faee14df48c5c9e1f9b55891865285d"
+    },
+    {
+      "width": 420,
+      "height": 720,
+      "inverse": 0,
+      "cbb": true,
+      "version": "before",
+      "platform": "android",
+      "scene": "narrow-day-before",
+      "samples": 32,
+      "android_night_corner_mismatches": null,
+      "raw_sha256": "48c43db02ac4814c29e5d6d807f1c97e3faee14df48c5c9e1f9b55891865285d"
+    },
+    {
+      "inverse": 1,
+      "width": 420,
+      "version": "after",
+      "height": 720,
+      "cbb": true,
+      "platform": "desktop",
+      "scene": "narrow-desktop-night-after",
+      "samples": 32,
+      "android_night_corner_mismatches": null,
+      "raw_sha256": "d417e74d09b6bd5f841afa22a429745b7a6b70153f9f7ef5f2e37bbe7dfb0f3f"
+    },
+    {
+      "width": 420,
+      "cbb": true,
+      "inverse": 1,
+      "version": "before",
+      "platform": "desktop",
+      "height": 720,
+      "scene": "narrow-desktop-night-before",
+      "samples": 32,
+      "android_night_corner_mismatches": null,
+      "raw_sha256": "d417e74d09b6bd5f841afa22a429745b7a6b70153f9f7ef5f2e37bbe7dfb0f3f"
+    },
+    {
+      "platform": "android",
+      "cbb": false,
+      "height": 720,
+      "width": 420,
+      "inverse": 1,
+      "version": "after",
+      "scene": "narrow-lua-night-after",
+      "samples": 32,
+      "android_night_corner_mismatches": null,
+      "raw_sha256": "d417e74d09b6bd5f841afa22a429745b7a6b70153f9f7ef5f2e37bbe7dfb0f3f"
+    },
+    {
+      "version": "before",
+      "width": 420,
+      "platform": "android",
+      "inverse": 1,
+      "cbb": false,
+      "height": 720,
+      "scene": "narrow-lua-night-before",
+      "samples": 32,
+      "android_night_corner_mismatches": null,
+      "raw_sha256": "d417e74d09b6bd5f841afa22a429745b7a6b70153f9f7ef5f2e37bbe7dfb0f3f"
+    },
+    {
+      "version": "after",
+      "cbb": true,
+      "platform": "android",
+      "inverse": 1,
+      "width": 605,
+      "height": 921,
+      "scene": "wide-android-night-after",
+      "samples": 32,
+      "android_night_corner_mismatches": 0,
+      "raw_sha256": "fadb0ffecb2b3e23a9aa7c1c90ebb6b200b45e74a21ce1f6772915746d24ebed"
+    },
+    {
+      "width": 605,
+      "inverse": 1,
+      "cbb": true,
+      "platform": "android",
+      "version": "before",
+      "height": 921,
+      "scene": "wide-android-night-before",
+      "samples": 32,
+      "android_night_corner_mismatches": 32,
+      "raw_sha256": "28d0fe2c7137ed1600f2cf1b12d8af234f47cf5ed57e702445c714253571403d"
+    }
+  ],
+  "controls": {
+    "narrow-day": {
+      "byte_identical": true,
+      "sha256": "48c43db02ac4814c29e5d6d807f1c97e3faee14df48c5c9e1f9b55891865285d"
+    },
+    "narrow-lua-night": {
+      "byte_identical": true,
+      "sha256": "d417e74d09b6bd5f841afa22a429745b7a6b70153f9f7ef5f2e37bbe7dfb0f3f"
+    },
+    "narrow-desktop-night": {
+      "byte_identical": true,
+      "sha256": "d417e74d09b6bd5f841afa22a429745b7a6b70153f9f7ef5f2e37bbe7dfb0f3f"
+    }
+  }
+}
