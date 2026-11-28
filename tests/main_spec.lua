@@ -993,6 +993,32 @@ else
     os.execute('rm -rf "' .. SETTINGS_DIR .. '" 2>' .. null_device)
 end
 
+do
+    local previous = G_reader_settings
+    local settings = {}
+    G_reader_settings = {
+        readSetting = function(_, key) return settings[key] end,
+        saveSetting = function(_, key, value) settings[key] = value end,
+    }
+    local plugin = new_plugin()
+    local menu = plugin:_advanced_menu()
+    eq("高级首项为手动彩屏开关", menu[1].text, "彩屏设备")
+    eq("彩屏开关默认不勾选", menu[1].checked_func(), false)
+    eq("默认显示空复选框", menu[1].text_func(), "▢ 彩屏设备")
+    eq("阅读显示在高级设置内", menu[2].text, "阅读显示")
+    -- 本组仅核对主菜单委托；真实安装/颜色/刷新由 reading_skin_spec 覆盖。
+    local skin = require("inkbridge_reading_skin")
+    local old_set = skin.setColorDevice
+    skin.setColorDevice = function(on) settings[skin.DEVICE_SETTING] = on end
+    menu[1].callback()
+    eq("点击开启彩屏", menu[1].checked_func(), true)
+    eq("开启显示勾选标志", menu[1].text_func(), "✓ 彩屏设备")
+    menu[1].callback()
+    eq("再次点击关闭彩屏", menu[1].checked_func(), false)
+    skin.setColorDevice = old_set
+    G_reader_settings = previous
+end
+
 print(string.format("\n合计：%d 通过，%d 失败", passed, failed))
 if failed > 0 then os.exit(1) end
 print("全部通过。")

@@ -43,6 +43,7 @@ KOReader 插件 InkBridge+(墨桥+)的开发文档。功能:通过 KOReader 自�
 | `tests/book_files_spec.lua` | 本地文件改名与两种删除、保留保护、历史与缓存迁移、名称与文件身份检查、同名拒绝、失败不更新数据 |
 | `tests/material_spec.lua` | 图标按钮原生按压契约、菜单分页引用、窄屏、动态选中与禁用状态、多级返回及说明 |
 | `tests/book_metadata_spec.lua` | 本机元数据身份守卫、字段校验、落盘回读、四字段合并保存、保留非表单字段、预填与取消 |
+| `tests/reading_skin_spec.lua` | 默认墨水屏、手动彩屏、配色校验与两时段保存、Appearance 夜间补偿矩阵、CSS及缓存刷新、冲突保护、自定义和恢复、原生增强委托 |
 
 > 断言**条数刻意不写在这里**：每加一条测试它就会变，这张表曾经因此烂掉过一版
 > （还留着早就不存在的文件与对不上的数字）。权威数字在 [`AGENTS.md`](AGENTS.md) 的
@@ -129,6 +130,16 @@ git diff v0.2.13-alpha -- inkbridge.koplugin   # 与迁移前的基线对比
 
 把 `inkbridge.koplugin/` 整个目录放进 KOReader 的 `plugins/` 下,重启 KOReader,
 在顶栏独立的「桥」页签里使用墨桥功能。
+
+### 轻量阅读配色（0.3.35-alpha）
+
+`inkbridge_reading_skin.lua` 裁剪改编自 Appearance 1.9.0 的正文 CSS 注入、独立夜间色补偿与两个刷新点；作者、源文件和许可见插件 `THIRD_PARTY_NOTICES.md`。UI 在 `inkbridge_reading_skin_ui.lua`，不引入 Appearance 运行依赖。
+
+`inkbridge_color_device` 仅接受布尔 `true`，缺失或其他值默认墨水屏。高级设置手动控制，关闭隐藏彩色菜单并立即撤下 CSS；`inkbridge_reading_skin` 保存独立 day/night 两色，缺失时透传原样。颜色限六位 HEX，拒绝相同两色和 CSS 注入。恢复默认清除两个时段，不修改原书、原生字体设置或其他插件设置。
+
+只有勾选彩屏且没有 Appearance 配色钩子时才安装包装，重复安装不叠加；运行期间同样检查接管条件。关闭后保留配色选择，但包装透传。原 `getCssText`、夜间事件和图像反色返回值保留。热切换清除调用缓存，派发原生 `ApplyStyleSheet`、`RedrawCurrentView`，由 KOReader 更新样式、页缓存和当前位置。若日夜只有一侧设置配色，切换另一侧也刷新以撤下旧色。默认墨水屏不安装这些包装。
+
+原生增强入口从当前 `ReaderConfig.options` 中找 `font_gamma` 所在页签并打开原面板，对比度索引、字重、保存与长按设为默认均由 KOReader 管理。固定版式不接管，脚注弹窗与全局 UI 不改色。验证范围见本版本研究报告。
 
 ### 安卓夜间圆角兼容（0.3.34-alpha）
 

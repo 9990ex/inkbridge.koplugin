@@ -22,6 +22,7 @@ local WebDAV = require("inkbridge_webdav")
 local Meta = require("_meta")
 local Moonsync = require("inkbridge_moonsync")
 local Update = require("inkbridge_update")
+local ReadingSkin = require("inkbridge_reading_skin")
 
 -- KOReader 插件通常继承 WidgetContainer。
 -- extend{} 会创建一个可以接收 KOReader 生命周期事件的插件类。
@@ -172,6 +173,7 @@ InkBridge._detect_device_model = detect_device_model
 
 -- 插件初始化：读取设备身份和已经保存的 WebDAV 配置。
 function InkBridge:init()
+    ReadingSkin.install()
     self.device_id = G_reader_settings:readSetting("inkbridge_device_id")
     if not self.device_id or self.device_id == "" then
         self.device_id = tostring(os.time()) .. "-" .. tostring(math.random(1000, 9999))
@@ -793,6 +795,14 @@ end
 -- 高级选项:低频设置全部收在这里,一级只留"上传/下载"两个动作。
 function InkBridge:_advanced_menu()
     return {
+        { text = "彩屏设备", help_text = "手动勾选后显示墨桥正文配色。默认不勾选，按墨水屏使用。",
+          text_func = function() return (ReadingSkin.isColorDevice() and "✓ " or "▢ ") .. "彩屏设备" end,
+          checked_func = ReadingSkin.isColorDevice,
+          callback = function(touchmenu_instance)
+              ReadingSkin.setColorDevice(not ReadingSkin.isColorDevice(), self.ui)
+              if touchmenu_instance then touchmenu_instance:updateItems() end
+          end },
+        { text = "阅读显示", sub_item_table_func = function() return ReadingSkin.menu(self) end },
         { text = "修改设备名称（当前：" .. tostring(self.device_label or "KOReader") .. "）", short_text = "设备名称", icon = "edit",
           help_text = "默认自动读设备型号；两台设备同名会导致记录被当成同一台",
           callback = function() self:set_device_label() end },
@@ -1246,6 +1256,8 @@ end
 -- 用户卸载插件时清理 InkBridge 自己保存的设置。
 -- 这里只删除设置，不删除书籍、.sdr 或 Moon+ 文件。
 function InkBridge:deletePluginSettings()
+    G_reader_settings:delSetting(ReadingSkin.DEVICE_SETTING)
+    ReadingSkin.reset(self.ui)
     require("inkbridge_home").setAuto(false)
     G_reader_settings:delSetting("inkbridge_home_auto")
     G_reader_settings:delSetting("inkbridge_home_history")

@@ -1,0 +1,17 @@
+{
+  "color_device": true,
+  "day": [
+    "#E8E0D0",
+    "#2B241C"
+  ],
+  "night": [
+    "#20242A",
+    "#D8CCB8"
+  ],
+  "reading": "EPUB",
+  "restored_resolution": [
+    1440,
+    2560
+  ],
+  "final_body_pixels_verified": true
+}

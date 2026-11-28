@@ -1,0 +1,322 @@
+{
+  "pixel_samples": [
+    {
+      "image": "27-day-applied",
+      "background": [
+        232,
+        224,
+        208
+      ],
+      "foreground": [
+        43,
+        36,
+        28
+      ],
+      "background_pixels": 2629731,
+      "foreground_pixels": 309115
+    },
+    {
+      "image": "33-night-reading",
+      "background": [
+        32,
+        36,
+        42
+      ],
+      "foreground": [
+        216,
+        204,
+        184
+      ],
+      "background_pixels": 2629731,
+      "foreground_pixels": 309115
+    },
+    {
+      "image": "35-restart-night",
+      "background": [
+        32,
+        36,
+        42
+      ],
+      "foreground": [
+        216,
+        204,
+        184
+      ],
+      "background_pixels": 2629731,
+      "foreground_pixels": 309115
+    },
+    {
+      "image": "41-custom-success",
+      "background": [
+        36,
+        40,
+        50
+      ],
+      "foreground": [
+        222,
+        212,
+        196
+      ],
+      "background_pixels": 2629731,
+      "foreground_pixels": 309115
+    },
+    {
+      "image": "44-off-night",
+      "background": [
+        0,
+        0,
+        0
+      ],
+      "foreground": [
+        255,
+        255,
+        255
+      ],
+      "background_pixels": 2629731,
+      "foreground_pixels": 309115
+    },
+    {
+      "image": "47-reenabled",
+      "background": [
+        36,
+        40,
+        50
+      ],
+      "foreground": [
+        222,
+        212,
+        196
+      ],
+      "background_pixels": 2629731,
+      "foreground_pixels": 309115
+    },
+    {
+      "image": "49-reset",
+      "background": [
+        0,
+        0,
+        0
+      ],
+      "foreground": [
+        255,
+        255,
+        255
+      ],
+      "background_pixels": 2629731,
+      "foreground_pixels": 309115
+    },
+    {
+      "image": "54-txt-night",
+      "background": [
+        32,
+        36,
+        42
+      ],
+      "foreground": [
+        216,
+        204,
+        184
+      ],
+      "background_pixels": 2875700,
+      "foreground_pixels": 177402
+    },
+    {
+      "image": "63-txt-green",
+      "background": [
+        220,
+        232,
+        213
+      ],
+      "foreground": [
+        37,
+        48,
+        37
+      ],
+      "background_pixels": 2875700,
+      "foreground_pixels": 177402
+    }
+  ],
+  "page_returns": [
+    {
+      "before": "27-day-applied",
+      "after": "day-return",
+      "different_page": "day-next",
+      "body_pixels_equal": true,
+      "actually_changed_page": true,
+      "region": [
+        40,
+        100,
+        1400,
+        2460
+      ]
+    },
+    {
+      "before": "33-night-reading",
+      "after": "night-return",
+      "different_page": "night-next",
+      "body_pixels_equal": true,
+      "actually_changed_page": true,
+      "region": [
+        40,
+        100,
+        1400,
+        2460
+      ]
+    },
+    {
+      "before": "54-txt-night",
+      "after": "txt-return",
+      "different_page": "txt-next",
+      "body_pixels_equal": true,
+      "actually_changed_page": true,
+      "region": [
+        40,
+        100,
+        1400,
+        2460
+      ]
+    }
+  ],
+  "reference_sha256": {
+    "book/background_color.lua": "da47acfe6111a54fd211e857f2de7e02eee28aa5cd887fc36195c03e966fd372",
+    "book/font_color.lua": "8b6a3c810df2fd60021224ef5b859b09ab41bac3487a26c37a3c9acb08cb45b4",
+    "book/book.lua": "cc373ba081e9fcb1d3a55a3be44bfee9f3a30c459e70fabfc66930e3478bdd94",
+    "lib/common.lua": "b3149438a5478e1a4ebc71c435c5c83fdb605380f906a1e101618d52c538561b",
+    "LICENSE": "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986",
+    "_meta.lua": "99b895aa44560853cd9b45fd08112fd5edf319c719e548f55c3db3665c8a3db6"
+  },
+  "saved": {
+    "before-restart": {
+      "color_device": "true",
+      "has_palette": true
+    },
+    "after-reset": {
+      "color_device": "true",
+      "has_palette": false
+    },
+    "txt-saved": {
+      "color_device": "true",
+      "has_palette": true
+    }
+  },
+  "device_files": [
+    {
+      "name": "_meta.lua",
+      "sha256": "65e82fb7acf49d5c51490547e2fed8fad15ccd41112324923419e7805ecdb3cf"
+    },
+    {
+      "name": "inkbridge-bridge.png",
+      "sha256": "7b7a25fecd84ef37e2a33d1b8483e1aa1bc0f66369cd7f0992613a7a5b2507ff"
+    },
+    {
+      "name": "inkbridge-ink.png",
+      "sha256": "49f13f033dd5c1a96ac61b178a6db4ebc1228becf727d2392c6074c94ed2eb12"
+    },
+    {
+      "name": "inkbridge_book_files.lua",
+      "sha256": "7d078f46c1976ef93d29779094a552a1acd2fddc3cdaa5e562bb1a1344afb573"
+    },
+    {
+      "name": "inkbridge_book_metadata.lua",
+      "sha256": "b0bbe325f97126a8594a4e5f42dcd290b3749acf65ae3718970ddd4202415e54"
+    },
+    {
+      "name": "inkbridge_calendar.lua",
+      "sha256": "9493e5ce2a01fb3c546d0435e74a9f1c22d1083ec451a3bc647b61ea483f534b"
+    },
+    {
+      "name": "inkbridge_gb18030.lua",
+      "sha256": "74c3a9829e15df0e4427203dce2c1dae86f919d5fd844b07599e64e28ce2e186"
+    },
+    {
+      "name": "inkbridge_home.lua",
+      "sha256": "7424f75826f69e3ce8bb023fd7d6c9f5bbf4767e6ed5b7be6a5c1c80ed1a114d"
+    },
+    {
+      "name": "inkbridge_home_history.lua",
+      "sha256": "bc1b9f4248cb07a6b8cec0cf47aa349fcb07341efc21b4c50108ff00b34f7f2b"
+    },
+    {
+      "name": "inkbridge_home_preview.lua",
+      "sha256": "c00318b9de2b8a24c4e4c1d65b558b5efad34ec91da99198e57bdcbdee11dd01"
+    },
+    {
+      "name": "inkbridge_home_sync.lua",
+      "sha256": "6eaba7c9e19a53d19a1f469ae024365f82e1efb1abd4a8bb90e56ac50f54f692"
+    },
+    {
+      "name": "inkbridge_library.lua",
+      "sha256": "fd040703b8c591dfc5acce539ff993170556f98318352c10621cb3c29b18c7c0"
+    },
+    {
+      "name": "inkbridge_material.lua",
+      "sha256": "2c4e3bf0642a5cb8f2fc47f455aa2a253a2fdef8cacd82eb3346c377851a1b5d"
+    },
+    {
+      "name": "inkbridge_menu.lua",
+      "sha256": "8bcc5e397f2557ca2c65d602282a6d50e9b5e51443d35d92cdfa8b935eca36ea"
+    },
+    {
+      "name": "inkbridge_moon.lua",
+      "sha256": "f23cbf90f39780eac709741d0ab7fe76b6960327a9e61a2e02a78e25faf2273f"
+    },
+    {
+      "name": "inkbridge_moonsync.lua",
+      "sha256": "9c5bdc111869289e1af2bfce70387065a90a489cf8fa963ed76575fef183734f"
+    },
+    {
+      "name": "inkbridge_moontxt.lua",
+      "sha256": "64940bd20619312965a274abe0bbfafa207796167c57f2c71339c7b540d491f9"
+    },
+    {
+      "name": "inkbridge_reading_skin.lua",
+      "sha256": "bc64a1d5d120b8672c036e56c83cc00a8d1b22807fd6dab46ec90eef2c21b49e"
+    },
+    {
+      "name": "inkbridge_reading_skin_ui.lua",
+      "sha256": "286ced5a88b395a216b2da90df722dcaa28adef3a6110c35839519588defaebb"
+    },
+    {
+      "name": "inkbridge_rebuild.lua",
+      "sha256": "278fc7017dd78e2e45975aafb3444f7d395f254013d3644e79880bc8fb80e2b7"
+    },
+    {
+      "name": "inkbridge_rebuild_progress.lua",
+      "sha256": "55cb1fb194b7d9f23bb5f8f0c55b22b5ff0941db91b6786f8ac86a2c21f97672"
+    },
+    {
+      "name": "inkbridge_rebuild_ui.lua",
+      "sha256": "18c1a9a3873e036bfaf7aea09baf2824827b773a4e60ebb798c6403b5fe65c86"
+    },
+    {
+      "name": "inkbridge_state.lua",
+      "sha256": "6931e2f9f243919b92535c635cc9e707a0d4c769539dd2ea8cd4985ee7cb09b7"
+    },
+    {
+      "name": "inkbridge_update.lua",
+      "sha256": "7790df2eedcd7a75e99b0a033274c9aced7c503f2fd4137ebfe85c8ae640433f"
+    },
+    {
+      "name": "inkbridge_update_install.lua",
+      "sha256": "67a5c2d4d21ed803ac227a46d2f48382cf20729a158105f34b3f9ccb37608f0e"
+    },
+    {
+      "name": "inkbridge_webdav.lua",
+      "sha256": "87dd13760668d66daf0a56f5b68e6e0d6d76edc78b93c3e6ac164d22611fa1f6"
+    },
+    {
+      "name": "main.lua",
+      "sha256": "ca781ab3488d2b4d0d116efcbaf94e1dc4e8022926fdd47e389fe21560725ef4"
+    },
+    {
+      "name": "README.md",
+      "sha256": "dabed2f2e8146ff5fcc193b93b0462c668157e465078adfce26de25cbf9125f9"
+    },
+    {
+      "name": "THIRD_PARTY_NOTICES.md",
+      "sha256": "a4be6edcf22794057a5e4374bd79671bd40d0b461af9b09036b0a211e844ef91"
+    }
+  ],
+  "new_skin_traceback": false,
+  "material_unchanged": "2c4e3bf0642a5cb8f2fc47f455aa2a253a2fdef8cacd82eb3346c377851a1b5d"
+}
