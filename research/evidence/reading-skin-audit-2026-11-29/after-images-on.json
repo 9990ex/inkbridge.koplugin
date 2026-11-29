@@ -1,0 +1,9 @@
+{
+  "css": "*[type~=\"note\"],\n*[type~=\"endnote\"],\n*[type~=\"footnote\"],\n*[type~=\"rearnote\"],\n*[role~=\"doc-note\"],\n*[role~=\"doc-endnote\"],\n*[role~=\"doc-footnote\"],\n*[role~=\"doc-rearnote\"]\n{\n    -cr-only-if: -fb2-document;\n        -cr-hint: footnote-inpage;\n        margin: 0 !important;\n}\nbody[name=\"notes\"] section {\n    -cr-only-if: fb2-document;\n        -cr-hint: footnote-inpage;\n        margin: 0 !important;\n}\nbody[name=\"notes\"] > section {\n    -cr-only-if: fb2-document;\n        font-size: 0.75rem;\n}\nbody[name=\"notes\"] > title {\n    -cr-only-if: fb2-document;\n        margin-bottom: 0;\n        padding-bottom: 0.5em;\n}\n*, autoBoxing {\n    -cr-hint: late;\n    -cr-only-if: -fb2-document inpage-footnote;\n        font-size: 0.8rem !important;\n}\n/* InkBridge reading colors */\nbody { background-color: #20242A !important; color: #D8CCB8 !important; }\n",
+  "configured_images": 1,
+  "page": 12,
+  "xp": "/body/DocFragment[5]/body/div/p[3]/text().0",
+  "actual_images": true,
+  "night": true,
+  "raw_images": true
+}

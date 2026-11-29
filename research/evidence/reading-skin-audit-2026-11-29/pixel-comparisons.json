@@ -1,0 +1,27 @@
+{
+  "before-cold.png vs before-reapply.png": {
+    "pixels": 496705,
+    "equal": 0,
+    "expected_equal": false
+  },
+  "after-cold.png vs after-reapply.png": {
+    "pixels": 496705,
+    "equal": 496705,
+    "expected_equal": true
+  },
+  "after-images-on-cold.png vs after-images-on-reapply.png": {
+    "pixels": 496705,
+    "equal": 496705,
+    "expected_equal": true
+  },
+  "after-cold.png vs images-false.png": {
+    "pixels": 496705,
+    "equal": 496705,
+    "expected_equal": true
+  },
+  "after-cold.png vs night-return.png": {
+    "pixels": 496705,
+    "equal": 496705,
+    "expected_equal": true
+  }
+}

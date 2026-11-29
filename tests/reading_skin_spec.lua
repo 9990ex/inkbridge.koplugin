@@ -16,7 +16,8 @@ local screen = { night_mode = false }
 local ui = { rolling = {}, document = { provider = "crengine", configurable = {},
     resetCallCache = function() resets = resets + 1 end },
     handleEvent = function(_, event) events[#events + 1] = event.name end }
-local style = { getCssText = function() return "p { margin: 0; }" end }
+local base_css = "p { margin: 0; }"
+local style = { getCssText = function() return base_css end }
 local reader = { instance = ui }
 local manager = { setDirty = function() dirty = dirty + 1 end,
     ToggleNightMode = function(_, on) night_calls = night_calls + 1; screen.night_mode = on end }
@@ -101,6 +102,14 @@ for _, row in ipairs({
 end
 eq("文档配置反色回退", Skin.cssHex("#20242A", true, { configurable = { nightmode_images = 1 } }), "#20242A")
 eq("实际状态优于配置", Skin.cssHex("#20242A", true, { _nightmode_images = false, configurable = { nightmode_images = 1 } }), "#DFDBD5")
+-- CreDocument 原型默认 true；冷启动首次读取 CSS 时，书籍图像设置还未应用到实例。
+local cold_doc = setmetatable({ configurable = { nightmode_images = 0 } }, { __index = { _nightmode_images = true } })
+eq("冷启动关闭图像反色使用书籍设置", Skin.cssHex("#20242A", true, cold_doc), "#DFDBD5")
+eq("冷启动关闭图像反色的文字补偿", Skin.cssHex("#D8CCB8", true, cold_doc), "#273347")
+cold_doc.configurable.nightmode_images = 1
+eq("冷启动开启图像反色保留彩色", Skin.cssHex("#20242A", true, cold_doc), "#20242A")
+cold_doc.configurable.nightmode_images = nil
+eq("没有书籍设置仍用原型默认", Skin.cssHex("#20242A", true, cold_doc), "#20242A")
 eq("夜间 CSS", style.getCssText({ ui = ui }):find("#DFDBD5", 1, true) ~= nil, true)
 count = #events
 eq("保留原图像反色返回值", typeset.onToggleNightmodeImages({ ui = ui }, true), "original")
@@ -113,7 +122,12 @@ Skin.setColorDevice(false, ui)
 eq("关闭立即撤下 CSS", style.getCssText({ ui = ui }), "p { margin: 0; }")
 eq("关闭保留配色", Skin.palette(true).foreground, "#D8CCB8")
 eq("关闭隐藏彩色配置", #Skin.menu({ ui = ui }), 1)
+base_css = nil
+eq("关闭时保留原生无样式返回值", style.getCssText({ ui = ui }), nil)
 Skin.setColorDevice(true, ui)
+eq("无原生样式时仍能注入配色", type(style.getCssText({ ui = ui })), "string")
+eq("不支持的文档保留原生无样式返回值", style.getCssText({ ui = {} }), nil)
+base_css = "p { margin: 0; }"
 eq("重新开启使用原色", Skin.palette(true).background, "#20242A")
 package.loaded["book/background_color"] = {}
 eq("检测 Appearance 钩子", Skin.hasConflict(), true)
@@ -143,8 +157,8 @@ day[2].callback()
 eq("预设勾选正确", day[2].checked_func(), true)
 day[5].callback()
 eq("自定义同时输入两色", #dialog.fields, 2)
-eq("背景色有常驻标签", dialog.fields[1].description, "背景色（六位 HEX）")
-eq("文字色有常驻标签", dialog.fields[2].description, "文字色（六位 HEX）")
+eq("背景色有常驻标签", dialog.fields[1].description, "背景色（六位十六进制）")
+eq("文字色有常驻标签", dialog.fields[2].description, "文字色（六位十六进制）")
 eq("自定义预填日间色", dialog.fields[1].text, "#E8E0D0")
 local before_resize, resize_saves = dialog, saves
 before_resize.fields[1].text = "ABCDEF"

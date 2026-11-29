@@ -14,8 +14,8 @@ local function customize(plugin, night, draft)
     dialog = Material.widget("multiinputdialog"):new{
         title = "自定义" .. (night and "夜间" or "日间") .. "正文配色",
         fields = {
-            { description = "背景色（六位 HEX）", text = draft and draft[1] or palette.background, hint = "例如 #E8E0D0" },
-            { description = "文字色（六位 HEX）", text = draft and draft[2] or palette.foreground, hint = "例如 #2B241C" },
+            { description = "背景色（六位十六进制）", text = draft and draft[1] or palette.background, hint = "例如 #E8E0D0" },
+            { description = "文字色（六位十六进制）", text = draft and draft[2] or palette.foreground, hint = "例如 #2B241C" },
         },
         buttons = {{
             { text = "取消", id = "close", callback = function() UIManager:close(dialog) end },
@@ -68,7 +68,7 @@ function M.menu(plugin)
     }
     if Skin.isColorDevice() then
         if Skin.hasConflict() then
-            items[#items + 1] = { text = "Appearance 已接管配色", callback = function()
+            items[#items + 1] = { text = "检测到 Appearance 配色插件", callback = function()
                 notify("请先停用 Appearance 并完整重启 KOReader，再使用墨桥阅读配色。")
             end }
         else

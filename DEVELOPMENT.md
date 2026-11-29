@@ -141,6 +141,8 @@ git diff v0.2.13-alpha -- inkbridge.koplugin   # 与迁移前的基线对比
 
 原生增强入口从当前 `ReaderConfig.options` 中找 `font_gamma` 所在页签并打开原面板，对比度索引、字重、保存与长按设为默认均由 KOReader 管理。固定版式不接管，脚注弹窗与全局 UI 不改色。验证范围见本版本研究报告。
 
+0.3.36 修正冷启动夜间补偿：`ReaderTypeset:onReadSettings` 先读取 CSS，随后才设置实例的 `_nightmode_images`。实例未初始化时，使用书籍 `configurable.nightmode_images`，避免把 CreDocument 原型的默认 `true` 当作实际状态；初始化后仍以实例实际状态为准。未接管配色时，`getCssText` 原样返回原生结果，包括 `nil`。
+
 ### 安卓夜间圆角兼容（0.3.34-alpha）
 
 Android 的 Blitbuffer C 绘制忽略 `inverse` 标记，在 framebuffer 输出时统一反色；RGB 圆角因缺少对应 C 实现而退回 Lua 逐像素绘制，该路径使用 `inverse`，会与矩形中间部分产生相反颜色。灰度日间和桌面绘制路径不受同样机制影响。

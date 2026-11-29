@@ -57,8 +57,13 @@ end
 function Skin.cssHex(hex, night, doc)
     if night then
         hex = invert(hex)
-        local images = doc._nightmode_images
-        if images == nil then images = doc.configurable and doc.configurable.nightmode_images == 1 end
+        -- 首次 getCssText 早于 ReaderTypeset 应用图像设置，不能把原型的默认 true 当作实例实际状态。
+        local images = rawget(doc, "_nightmode_images")
+        if images == nil then
+            local configured = doc.configurable and doc.configurable.nightmode_images
+            if configured ~= nil then images = configured == 1
+            else images = doc._nightmode_images end
+        end
         if images and not grayscale(hex) then hex = invert(hex) end
     end
     return hex
@@ -92,7 +97,10 @@ function Skin.install()
     local Typeset = require("apps/reader/modules/readertypeset")
     local original_css = Style.getCssText
     Style.getCssText = function(self, ...)
-        return (original_css(self, ...) or "") .. Skin.css(self.ui, Screen.night_mode)
+        local original = original_css(self, ...)
+        local colors = Skin.css(self.ui, Screen.night_mode)
+        if colors == "" then return original end
+        return (original or "") .. colors
     end
     -- 沿用 Appearance 的两个刷新点；仅在墨桥当前接管正文时工作。
     local function refreshActive(ui)

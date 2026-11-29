@@ -1,6 +1,8 @@
-# InkBridge+ / 墨桥+ 0.3.35-alpha
+# InkBridge+ / 墨桥+ 0.3.36-alpha
 
 新功能与操作截图：[0.3.30 图文指南](https://github.com/9990ex/inkbridge.koplugin/blob/v0.3.30-alpha/docs/v0.3.30-guide.md)。
+
+0.3.36-alpha：修复关闭图像夜间反色的书籍在夜间冷启动时正文配色颠倒、重新应用才恢复的问题。关闭墨桥配色时保留原生样式返回值。
 
 0.3.35-alpha：从 Appearance 裁剪接入轻量正文配色。**桥 → 高级 → 彩屏设备**默认不勾选，按墨水屏使用；**阅读显示**默认仅提供 KOReader 原生对比度与字重入口。手动勾选后显示日间／夜间正文配色，各有纸白、米纸、浅绿、夜读四个预设和两色自定义（六位十六进制，例如 `#E8E0D0`），恢复默认清除两时段配色。未设配色的时段保持原样，关闭彩屏立即撤下墨桥配色并保留选择，再开启可继续使用。仅处理 EPUB/TXT 等 crengine 正文，不改变墨桥界面颜色、图片或原书文件。检测到 Appearance 配色钩子时暂停接管，须停用 Appearance 并完整重启。夜间配色跟随 KOReader 的夜间模式开关，不会自动切换日夜。来源、作者与 GPL-3.0 说明见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
 

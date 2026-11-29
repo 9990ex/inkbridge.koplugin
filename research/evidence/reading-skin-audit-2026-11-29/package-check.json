@@ -1,0 +1,9 @@
+{
+  "version": "0.3.36-alpha",
+  "bytes": 242274,
+  "files": 30,
+  "sha256": "49ce31567b212c45ba0dcc6eb029dda950e64c56c77965a6e426f128aba507b2",
+  "md5": "3d2fd2b1bf37ef387990a1f2919194e8",
+  "crc": "passed",
+  "lua_lf": "passed"
+}
