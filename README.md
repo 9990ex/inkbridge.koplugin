@@ -16,6 +16,8 @@ InkBridge+（墨桥+）继承 InkBridge 的同步能力，以「墨」整理书�
 
 实现裁剪改编自 [Euphoriyy 的 Appearance](https://github.com/Euphoriyy/appearance.koplugin) 1.9.0（GPL-3.0），保留其 CSS 注入与夜间反色补偿；详细署名、源文件及修改范围见 [第三方来源说明](inkbridge.koplugin/THIRD_PARTY_NOTICES.md)。Appearance 同时安装并加载时，墨桥提示先停用它并重启，避免双重接管。
 
+此前安卓夜间 RGB 配色下的墨桥卡片亮色碎角已作局部修复；这不代表 Appearance 全局配色已全面兼容。使用墨桥正文配色前，请先停用 Appearance 并完整退出 KOReader 后重开；继续使用 Appearance 时，关闭墨桥“彩屏设备”即可。功能、冲突处理与代码改编说明见 [0.3.36 发布说明](docs/releases/v0.3.36-alpha.md)。
+
 ## 第一阶段目标
 
 - 在不同平台的 KOReader 设备之间同步当前阅读位置；
