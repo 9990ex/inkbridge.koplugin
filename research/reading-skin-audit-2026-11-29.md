@@ -40,7 +40,7 @@ WSL 发行版 `Nvidia_SDKM_Ubuntu_22.04_JetPack_6.2.3`，KOReader v2026.07.1 SDL
 
 证据：[reading-skin-audit-2026-11-29](evidence/reading-skin-audit-2026-11-29/)。测试驱动仅置于隔离 KO_HOME 的用户补丁，不替换业务模块。截图是真实 KOReader 输出；验证通过源于实际冷启动、重新应用与像素对比，不仅是 `getCssText()` 回读。图像选项两种分支可对文字边缘抗锯齿产生差异，因此仅在相同图像设置内要求逐像素一致。
 
-本修复只在 WSL 真实运行和 LuaJIT 回归中验证，尚未进行安卓模拟器或 Kindle 回测。0.3.35 原有安卓与 WSL 常规配色流程验证不能代替本次新增冷启动分支的设备验证。
+代码审查阶段只完成 WSL 真实运行和 LuaJIT 回归；随后按用户要求补全雷电 Android 9 模拟器回测，在安卓明确复现0.3.35旧故障并验证0.3.36修复。EPUB/TXT图像反色开关两种冷启动、原生运行中切换、日夜四预设、自定义、关闭与恢复默认、退出重启均通过。详见 [安卓回测报告](reading-skin-android-validation-2026-11-29.md)。尚未完成Kindle或用户实体安卓设备回测。
 
 ## 本地安装包
 

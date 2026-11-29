@@ -1,0 +1,15 @@
+{
+  "serial": "emulator-5554",
+  "android": "9",
+  "koreader": "v2026.07.1",
+  "display": "Physical size: 1440x2560",
+  "restored_files_before_relaunch": {
+    "settings.reader.lua": "9b9c3883ce6444f4daea4585a936911c03c9b4291e0753223fbd4ea17402207d",
+    "history.lua": "37d4d6de9461c2c7f99a885c2cdc41575e8813e9c0af012f0a45aa3234ca5347"
+  },
+  "installed_version": "0.3.36-alpha",
+  "installed_files": 29,
+  "sync_target_present_in_original": false,
+  "test_book_directory": "/sdcard/ib-android-audit-0336",
+  "crash_log_exists_after": false
+}

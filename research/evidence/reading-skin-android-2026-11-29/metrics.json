@@ -1,0 +1,289 @@
+{
+  "region": [
+    0,
+    1120,
+    1440,
+    2490
+  ],
+  "pixels": 1972800,
+  "palettes": {
+    "0.3.35-epub-images0-cold": {
+      "background": "#DFDBD5",
+      "background_pixels": 1621433,
+      "foreground": "#273347",
+      "foreground_pixels": 187458
+    },
+    "0.3.35-epub-images0-reapply": {
+      "background": "#20242A",
+      "background_pixels": 1620298,
+      "foreground": "#D8CCB8",
+      "foreground_pixels": 187458
+    },
+    "0.3.36-epub-images0-cold": {
+      "background": "#20242A",
+      "background_pixels": 1620298,
+      "foreground": "#D8CCB8",
+      "foreground_pixels": 187458
+    },
+    "0.3.36-epub-images1-cold": {
+      "background": "#20242A",
+      "background_pixels": 1620298,
+      "foreground": "#D8CCB8",
+      "foreground_pixels": 187458
+    },
+    "0.3.36-epub-day": {
+      "background": "#E8E0D0",
+      "background_pixels": 1620298,
+      "foreground": "#2B241C",
+      "foreground_pixels": 187458
+    },
+    "epub-day-independent": {
+      "background": "#E8E0D0",
+      "background_pixels": 1620298,
+      "foreground": "#2B241C",
+      "foreground_pixels": 187458
+    },
+    "epub-day-preserved": {
+      "background": "#E8E0D0",
+      "background_pixels": 1620298,
+      "foreground": "#2B241C",
+      "foreground_pixels": 187458
+    },
+    "epub-night-custom": {
+      "background": "#242832",
+      "background_pixels": 1620298,
+      "foreground": "#DED4C4",
+      "foreground_pixels": 187458
+    },
+    "epub-custom-saved-restart": {
+      "background": "#242832",
+      "background_pixels": 1620298,
+      "foreground": "#DED4C4",
+      "foreground_pixels": 187458
+    },
+    "epub-color-device-off": {
+      "background": "#000000",
+      "background_pixels": 1620298,
+      "foreground": "#FFFFFF",
+      "foreground_pixels": 187458
+    },
+    "epub-color-device-on": {
+      "background": "#242832",
+      "background_pixels": 1620298,
+      "foreground": "#DED4C4",
+      "foreground_pixels": 187458
+    },
+    "epub-reset-night": {
+      "background": "#000000",
+      "background_pixels": 1620298,
+      "foreground": "#FFFFFF",
+      "foreground_pixels": 187458
+    },
+    "epub-reset-day": {
+      "background": "#FFFFFF",
+      "background_pixels": 1620298,
+      "foreground": "#000000",
+      "foreground_pixels": 187458
+    },
+    "0.3.36-txt-images0-cold": {
+      "background": "#20242A",
+      "background_pixels": 1751239,
+      "foreground": "#D8CCB8",
+      "foreground_pixels": 116564
+    },
+    "0.3.36-txt-images1-cold": {
+      "background": "#20242A",
+      "background_pixels": 1751239,
+      "foreground": "#D8CCB8",
+      "foreground_pixels": 116564
+    },
+    "txt-day": {
+      "background": "#E8E0D0",
+      "background_pixels": 1751239,
+      "foreground": "#2B241C",
+      "foreground_pixels": 116564
+    },
+    "epub-day-preset0": {
+      "background": "#FFFFFF",
+      "background_pixels": 1620298,
+      "foreground": "#000000",
+      "foreground_pixels": 187458
+    },
+    "epub-day-preset1": {
+      "background": "#E8E0D0",
+      "background_pixels": 1620298,
+      "foreground": "#2B241C",
+      "foreground_pixels": 187458
+    },
+    "epub-day-preset2": {
+      "background": "#DCE8D5",
+      "background_pixels": 1620298,
+      "foreground": "#253025",
+      "foreground_pixels": 187458
+    },
+    "epub-day-preset3": {
+      "background": "#20242A",
+      "background_pixels": 1621433,
+      "foreground": "#D8CCB8",
+      "foreground_pixels": 187458
+    },
+    "epub-night-preset0": {
+      "background": "#FFFFFF",
+      "background_pixels": 1622882,
+      "foreground": "#000000",
+      "foreground_pixels": 187458
+    },
+    "epub-night-preset1": {
+      "background": "#E8E0D0",
+      "background_pixels": 1621433,
+      "foreground": "#2B241C",
+      "foreground_pixels": 187458
+    },
+    "epub-night-preset2": {
+      "background": "#DCE8D5",
+      "background_pixels": 1621433,
+      "foreground": "#253025",
+      "foreground_pixels": 187458
+    },
+    "epub-night-preset3": {
+      "background": "#20242A",
+      "background_pixels": 1620298,
+      "foreground": "#D8CCB8",
+      "foreground_pixels": 187458
+    }
+  },
+  "comparisons": {
+    "0.3.35-epub-images0-cold vs 0.3.35-epub-images0-reapply": {
+      "equal_pixels": 0,
+      "expected_same": false
+    },
+    "0.3.35-epub-images0-reapply vs 0.3.36-epub-images0-cold": {
+      "equal_pixels": 1972800,
+      "expected_same": true
+    },
+    "0.3.36-epub-images0-cold vs 0.3.36-epub-images0-reapply": {
+      "equal_pixels": 1972800,
+      "expected_same": true
+    },
+    "0.3.36-epub-images0-cold vs 0.3.36-epub-images0-return": {
+      "equal_pixels": 1972800,
+      "expected_same": true
+    },
+    "0.3.36-epub-images0-cold vs 0.3.36-epub-night-return": {
+      "equal_pixels": 1972800,
+      "expected_same": true
+    },
+    "0.3.36-epub-images0-cold vs 0.3.36-epub-images-on-live": {
+      "equal_pixels": 1972800,
+      "expected_same": true
+    },
+    "0.3.36-epub-images0-cold vs 0.3.36-epub-images-off-live": {
+      "equal_pixels": 1972800,
+      "expected_same": true
+    },
+    "0.3.36-epub-images0-cold vs 0.3.36-epub-images0-saved-restart": {
+      "equal_pixels": 1972800,
+      "expected_same": true
+    },
+    "0.3.36-epub-images1-cold vs 0.3.36-epub-images1-reapply": {
+      "equal_pixels": 1972800,
+      "expected_same": true
+    },
+    "epub-night-custom vs epub-custom-cancel": {
+      "equal_pixels": 1972800,
+      "expected_same": true
+    },
+    "epub-night-custom vs epub-day-change-at-night": {
+      "equal_pixels": 1972800,
+      "expected_same": true
+    },
+    "epub-night-custom vs epub-custom-night-return": {
+      "equal_pixels": 1972800,
+      "expected_same": true
+    },
+    "epub-night-custom vs epub-color-device-on": {
+      "equal_pixels": 1972800,
+      "expected_same": true
+    },
+    "epub-night-custom vs epub-custom-saved-restart": {
+      "equal_pixels": 1972800,
+      "expected_same": true
+    },
+    "epub-reset-night vs epub-reset-night-return": {
+      "equal_pixels": 1972800,
+      "expected_same": true
+    },
+    "0.3.36-txt-images0-cold vs 0.3.36-txt-images0-reapply": {
+      "equal_pixels": 1972800,
+      "expected_same": true
+    },
+    "0.3.36-txt-images0-cold vs txt-night-return": {
+      "equal_pixels": 1972800,
+      "expected_same": true
+    },
+    "0.3.36-txt-images0-cold vs txt-night-saved-restart": {
+      "equal_pixels": 1972800,
+      "expected_same": true
+    },
+    "txt-day vs txt-day-return": {
+      "equal_pixels": 1972800,
+      "expected_same": true
+    },
+    "0.3.36-txt-images1-cold vs 0.3.36-txt-images1-reapply": {
+      "equal_pixels": 1972800,
+      "expected_same": true
+    },
+    "0.3.36-txt-images1-cold vs txt-images1-return": {
+      "equal_pixels": 1972800,
+      "expected_same": true
+    }
+  },
+  "settings": {
+    "images0-restart": {
+      "night": true,
+      "color_device": true,
+      "images": 0,
+      "day": [
+        "#E8E0D0",
+        "#2B241C"
+      ],
+      "night_colors": [
+        "#20242A",
+        "#D8CCB8"
+      ]
+    },
+    "custom-restart": {
+      "night": true,
+      "color_device": true,
+      "images": 1,
+      "day": [
+        "#E8E0D0",
+        "#2B241C"
+      ],
+      "night_colors": [
+        "#242832",
+        "#DED4C4"
+      ]
+    },
+    "reset-final": {
+      "night": true,
+      "color_device": true,
+      "images": 1,
+      "palette": null
+    },
+    "txt-restart": {
+      "night": true,
+      "color_device": true,
+      "images": 0,
+      "day": [
+        "#E8E0D0",
+        "#2B241C"
+      ],
+      "night_colors": [
+        "#20242A",
+        "#D8CCB8"
+      ]
+    }
+  },
+  "package_sha256": "49ce31567b212c45ba0dcc6eb029dda950e64c56c77965a6e426f128aba507b2"
+}
