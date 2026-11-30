@@ -372,6 +372,46 @@ do
     os.remove(staged)
 end
 
+case("兼容路径：provider 异常也恢复 base")
+do
+    local staged = "staged.spec-upload"
+    local f = io.open(staged, "w"); f:write("{}"); f:close()
+    local plugin, provider = make_env({})
+    local original_base, callback_count = { marker = "original" }, 0
+    provider.base = original_base
+    provider.uploadFile = function() error("simulated upload exception") end
+    local result = invoke(function(cb)
+        WebDAV.upload(plugin, staged, function(...)
+            callback_count = callback_count + 1
+            cb(...)
+        end)
+    end)
+    eq("provider.uploadFile 抛错时回调失败", result[1], false)
+    eq("provider.uploadFile 抛错时恢复原 base", provider.base, original_base)
+    eq("provider.uploadFile 抛错时只回调一次", callback_count, 1)
+    os.remove(staged)
+end
+
+case("兼容路径：provider.run 异常也恢复 base")
+do
+    local staged = "staged.spec-upload"
+    local f = io.open(staged, "w"); f:write("{}"); f:close()
+    local plugin, provider = make_env({})
+    local original_base, callback_count = { marker = "original" }, 0
+    provider.base = original_base
+    provider.run = function() error("simulated provider exception") end
+    local result = invoke(function(cb)
+        WebDAV.upload(plugin, staged, function(...)
+            callback_count = callback_count + 1
+            cb(...)
+        end)
+    end)
+    eq("provider.run 抛错时回调失败", result[1], false)
+    eq("provider.run 抛错时恢复原 base", provider.base, original_base)
+    eq("provider.run 抛错时只回调一次", callback_count, 1)
+    os.remove(staged)
+end
+
 -- ============================================================================
 print("== 5. _plan_jump（跳转方式分级）==")
 -- ============================================================================

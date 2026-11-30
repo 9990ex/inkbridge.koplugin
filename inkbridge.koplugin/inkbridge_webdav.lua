@@ -339,15 +339,24 @@ function WebDAV.upload(plugin, staged_path, callback)
         -- list_history 保持一致）；用副本而非设置表本身，理由见 provider_base。
         local old_base = provider.base
         provider.base = provider_base(server)
-        provider.run(function()
-            local code = provider.uploadFile(server.url, staged_path, nil)
+        local finished = false
+        local function restore_and_finish(ok, err)
+            if finished then return end
+            finished = true
             provider.base = old_base
+            finish(ok, err)
+        end
+        local function request()
+            local ok, code = pcall(provider.uploadFile, server.url, staged_path, nil)
+            if not ok then restore_and_finish(false, tostring(code)); return end
             if type(code) == "number" and code >= 200 and code < 300 then
-                finish(true)
+                restore_and_finish(true)
             else
-                finish(false, "WebDAV upload failed: HTTP " .. tostring(code))
+                restore_and_finish(false, "WebDAV upload failed: HTTP " .. tostring(code))
             end
-        end)
+        end
+        local dispatched, dispatch_err = pcall(provider.run, request)
+        if not dispatched then restore_and_finish(false, tostring(dispatch_err)) end
     end)
     if not call_ok then
         finish(false, tostring(call_err))
