@@ -333,17 +333,19 @@ function Moonsync.fetch_po(plugin, filename)
     if ok_util and socketutil then
         socketutil:set_timeout(socketutil.FILE_BLOCK_TIMEOUT, socketutil.FILE_TOTAL_TIMEOUT)
     end
-    local code, _, status = socket.skip(1, http.request{
+    local ok, transferred, code, _, status = pcall(http.request, {
         url      = url,
         method   = "GET",
         sink     = ltn12.sink.table(sink),
         user     = server.username,
         password = server.password,
+        redirect = false,
     })
     if ok_util and socketutil then socketutil:reset_timeout() end
+    if not ok or not transferred then return nil, "读取失败：" .. tostring(ok and code or transferred) end
 
     if tonumber(code) ~= 200 then
-        return nil, string.format("服务器返回 %s（%s）", tostring(code), tostring(status or ""))
+        return nil, string.format("服务器返回 %s（%s）", tostring(code), tostring(status or "")), tonumber(code)
     end
     local body = table.concat(sink)
     if body == "" then return nil, "拿到的是空文件" end
@@ -571,7 +573,7 @@ function Moonsync.book_metrics(epub_path)
     if G_reader_settings then
         local cached = G_reader_settings:readSetting(cache_key)
         if type(cached) == "table" and type(cached.total) == "number"
-                and type(cached.starts) == "table" and cached.total > 0 then
+                and cached.text_version == 2 and type(cached.starts) == "table" and cached.total > 0 then
             return cached, true
         end
     end
@@ -601,7 +603,7 @@ function Moonsync.book_metrics(epub_path)
     close()
     if total <= 0 then return nil, "全书字数为 0，读不出正文" end
 
-    local metrics = { total = total, starts = starts }
+    local metrics = { total = total, starts = starts, text_version = 2 }
     if G_reader_settings then G_reader_settings:saveSetting(cache_key, metrics) end
     return metrics, false
 end
@@ -623,7 +625,7 @@ function Moonsync.moon_book_metrics(epub_path)
         if type(cached) == "table" and type(cached.total) == "number"
                 and type(cached.starts) == "table" and type(cached.html_to_item) == "table"
                 and type(cached.item_count) == "number"
-                and cached.coordinate_version == 2 and type(cached.units) == "table"
+                and cached.coordinate_version == 3 and type(cached.units) == "table"
                 and type(cached.raw_to_unit) == "table" and cached.total > 0 then
             return cached, true
         end
@@ -671,7 +673,7 @@ function Moonsync.moon_book_metrics(epub_path)
         starts = starts,
         html_to_item = html_to_item,
         item_count = #spine_all,
-        coordinate_version = 2,
+        coordinate_version = 3,
         units = units,
         raw_to_unit = raw_to_unit,
     }
@@ -940,7 +942,7 @@ end
 -- 发一个 WebDAV 请求(method 为 "GET" 或 "PUT")。
 -- 成功 → 状态码, 状态文本, 响应体, nil
 -- 传输层失败 → nil, nil, nil, 原因          (不抛异常)
-function Moonsync.request(server, url, method, body)
+function Moonsync.request(server, url, method, body, conditions)
     local ok_http, http       = pcall(require, "socket.http")
     local ok_sock, socket     = pcall(require, "socket")
     local ok_ltn12, ltn12     = pcall(require, "ltn12")
@@ -953,6 +955,7 @@ function Moonsync.request(server, url, method, body)
         method   = method,
         user     = server.username,
         password = server.password,
+        redirect = false,
     }
     if method == "GET" then
         req.sink = ltn12.sink.table(sink)
@@ -964,16 +967,15 @@ function Moonsync.request(server, url, method, body)
             ["Content-Type"]   = "text/plain; charset=utf-8",
             ["Content-Length"] = tostring(#(body or "")),
         }
+        for key, value in pairs(conditions or {}) do req.headers[key] = value end
     end
 
     if ok_util and socketutil then
         socketutil:set_timeout(socketutil.FILE_BLOCK_TIMEOUT, socketutil.FILE_TOTAL_TIMEOUT)
     end
-    local ok, code, hdrs, status = pcall(function()
-        return socket.skip(1, http.request(req))
-    end)
+    local ok, transferred, code, hdrs, status = pcall(http.request, req)
     if ok_util and socketutil then socketutil:reset_timeout() end
-    if not ok then return nil, nil, nil, tostring(code) end
+    if not ok or not transferred then return nil, nil, nil, tostring(ok and code or transferred) end
 
     -- 第 5 个返回值是响应头 —— 静读天下 .po 的 Last-Modified 要用它
     -- (那是**服务器时间**,可以跨设备比较;.po 内容里没有时间戳)。
@@ -981,19 +983,22 @@ function Moonsync.request(server, url, method, body)
            (method == "GET") and table.concat(sink) or "", nil, hdrs
 end
 
--- 把云端原值备份到插件目录(本地,不往云端多写文件)。
+-- 新备份放设置目录，避免插件替换或手动覆盖安装时丢失。
 function Moonsync.backup_po(plugin, filename, old_body)
-    local base = plugin and plugin.path
-    if type(base) ~= "string" or base == "" then return nil, "拿不到插件目录" end
+    local ok_ds, storage = pcall(require, "datastorage")
+    local ok_base, base = pcall(function() return storage:getSettingsDir() end)
+    if not ok_ds or not ok_base or type(base) ~= "string" or base == "" then
+        return nil, "拿不到 KOReader 设置目录"
+    end
+    if type(filename) ~= "string" or filename == "" or filename:find("[/\\%c]")
+            or filename == "." or filename == ".." then return nil, "备份文件名无效" end
     if type(old_body) ~= "string" or old_body == "" then return nil, "没有可备份的内容" end
 
-    local dir = base .. "/" .. Moonsync.BACKUP_SUBDIR
-    local ok_util, util = pcall(require, "ffi/util")
-    if ok_util and util and type(util.makePath) == "function" then
-        pcall(util.makePath, dir)
-    else
-        local ok_lfs, lfs = pcall(require, "libs/libkoreader-lfs")
-        if ok_lfs and lfs then pcall(lfs.mkdir, dir) end
+    local dir = base .. "/inkbridge/" .. Moonsync.BACKUP_SUBDIR
+    local ok_util, util = pcall(require, "util")
+    local ok_dir, made, make_err = pcall(function() return util.makePath(dir) end)
+    if not ok_util or not ok_dir or not made then
+        return nil, "创建备份目录失败：" .. tostring(make_err or made)
     end
 
     local stem = string.format("%s/%s.%s", dir, filename, os.date("%Y%m%d-%H%M%S"))
@@ -1020,19 +1025,34 @@ end
 -- 返回 是否校验通过, 一句话结果(给用户看)。
 function Moonsync._do_push(plugin, job, opts)
     local silent = opts and opts.silent
-    local server = plugin.server
-    if job.format == "txt" then
-        local file = plugin.ui and plugin.ui.document and plugin.ui.document.file
-        local filename = Txt.is_txt(file) and Moon.po_filename(file)
-        local expected_url = filename and Moon.build_url(server.address, server.url, Moonsync.get_dir(), filename)
-        if not filename or job.filename ~= filename or job.url ~= expected_url then
-            return false, "TXT 未写入：目标路径与当前书不一致"
+    local server = plugin and plugin.server
+    local function refuse(reason)
+        local brief = "写入失败（静读天下：" .. reason .. "）"
+        if not silent then show("墨桥：" .. brief .. "，云端未被改动。") end
+        return false, brief
+    end
+    local file = plugin and plugin.ui and plugin.ui.document and plugin.ui.document.file
+    local filename = type(file) == "string" and Moon.po_filename(file)
+    if type(job) ~= "table" or type(server) ~= "table" or server.type ~= "webdav"
+            or not filename or job.filename ~= filename
+            or job.url ~= Moon.build_url(server.address, server.url, Moonsync.get_dir(), filename) then
+        return refuse("目标路径与当前书不一致")
+    end
+    if not job.old_body and (not job.create_missing or job.format == "txt") then
+        return refuse("没有已核对的原云端进度")
+    end
+    local ok_get, code_get, _, current_body, get_err, headers = pcall(Moonsync.request, server, job.url, "GET")
+    local conditions
+    if job.old_body then
+        if not ok_get or code_get ~= 200 or current_body ~= job.old_body then
+            return refuse("原云端进度已变化或无法重新核对：" .. tostring(get_err or code_get))
         end
-        -- 备份/PUT 之前重新 GET，避免准备期间对端已上传新进度时仍覆盖旧快照。
-        local ok, code, _, body = pcall(Moonsync.request, server, job.url, "GET")
-        if not ok or code ~= 200 or type(body) ~= "string" or body ~= job.old_body then
-            return false, "TXT 未写入：原云端进度已变化或无法重新核对"
-        end
+        local etag = type(headers) == "table" and (headers.etag or headers.ETag)
+        if not WebDAV.strong_etag(etag) then return refuse("服务器未提供强 ETag，无法安全覆盖") end
+        conditions = { ["If-Match"] = etag }
+    else
+        if not ok_get or code_get ~= 404 then return refuse("无法确认目标仍不存在") end
+        conditions = { ["If-None-Match"] = "*" }
     end
     local where = string.format("第 %d 章，章内偏移 %d", job.section, job.hash)
     -- 给用户看的那一句只留章节号:"章内偏移"是内部口径,对读者没有意义。
@@ -1055,7 +1075,8 @@ function Moonsync._do_push(plugin, job, opts)
     local backup_tail = backup_path and ("\n备份：" .. backup_path) or ""
 
     local function request(method, body)
-        local ok, code, status, result, err = pcall(Moonsync.request, server, job.url, method, body)
+        local ok, code, status, result, err = pcall(Moonsync.request, server, job.url, method, body,
+            method == "PUT" and conditions or nil)
         if not ok then return nil, nil, nil, "请求异常，请重新读取云端确认状态" end
         return code, status, result, err
     end
@@ -1146,6 +1167,7 @@ function Moonsync.build_txt_push_job(plugin)
         url = Moon.build_url(plugin.server.address, plugin.server.url, Moonsync.get_dir(), filename),
         body = Moon.format(Moonsync.get_writer_ref(plugin), 0, pos.hash, pct, old.at),
         old_body = old_body,
+        create_missing = false,
         old_line = old_body:gsub("[\r\n]+$", ""),
         filename = filename,
         section = 0,
@@ -1219,8 +1241,11 @@ function Moonsync.build_push_job(plugin)
     end
 
     -- 沿用 @ 并备份原值；仍要求已有同步样本，但写回必须标识为本机而非手机来源。
-    local old_body = Moonsync.fetch_po(plugin)
+    local old_body, fetch_err, fetch_code = Moonsync.fetch_po(plugin)
     local old = old_body and Moon.parse(old_body) or nil
+    if (old_body and not old) or (not old_body and fetch_code ~= 404) then
+        return nil, "写回前无法读取有效原进度（" .. tostring(fetch_err or "格式无效") .. "）", "error"
+    end
     local book_ref = (old and old.book_ref) or Moonsync.get_book_ref()
     if not book_ref then
         return nil, "尚无可核对的静读天下同步样本"
@@ -1246,6 +1271,7 @@ function Moonsync.build_push_job(plugin)
         url         = Moon.build_url(server.address, server.url, Moonsync.get_dir(), filename),
         body        = Moon.format(Moonsync.get_writer_ref(plugin), moon_section, unit_prefix + hash, pct, at),
         old_body    = old_body,
+        create_missing = not old_body and fetch_code == 404 or nil,
         old_line    = old_body and (old_body:gsub("[\r\n]+$", "")) or nil,
         filename    = filename,
         section     = moon_section,

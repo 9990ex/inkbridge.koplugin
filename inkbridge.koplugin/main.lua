@@ -1115,7 +1115,17 @@ function InkBridge:_auto_check_remote()
         local cands = {}
         for _, c in pairs(newest) do cands[#cands + 1] = c end
 
-        local updates = WebDAV.select_updates(cands, self:_get_seen(entry.book_id))
+        local seen = self:_get_seen(entry.book_id)
+        local updates = WebDAV.select_updates(cands, seen)
+        -- 首次看到各设备只建立服务器时间基线；不能一直跳过而永远无法提示。
+        local initialized = false
+        for _, candidate in ipairs(cands) do
+            if not tonumber(seen[candidate.source]) then
+                seen[candidate.source] = candidate.time
+                initialized = true
+            end
+        end
+        if initialized then self:_set_seen(entry.book_id, seen) end
         if #updates == 0 then return end
         self:_ask_remote_update(entry, updates)
     end)

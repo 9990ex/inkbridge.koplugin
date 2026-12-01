@@ -132,5 +132,103 @@ for _, mode in ipairs({ "error", "missing", "extra", "extra_root", "duplicate", 
     check("第二遍解压失败关闭归档 " .. mode, archive_closes == old_closes + 2)
 end
 
+extraction_mode, opened = nil, 0
+local function migrate_case(mode)
+    local fail_replace = mode == "replace" or mode == "restore_snapshot"
+    local files = {
+        ["/plugins/inkbridge.koplugin"] = "directory",
+        ["/plugins/inkbridge.koplugin/moon_backup"] = "directory",
+        ["/plugins/inkbridge.koplugin/moon_backup/old.po.bak"] = "file",
+    }
+    if mode == "collision" then
+        files["/plugins/inkbridge.koplugin.moon_backup"] = "directory"
+        files["/plugins/inkbridge.koplugin.moon_backup/previous.po.bak"] = "file"
+    end
+    local function attributes(path)
+        if files[path] then return files[path] end
+        if path:match("inkbridge%.koplugin/main%.lua$") then return "file" end
+    end
+    local fail_once = fail_replace
+    local function rename(from, to)
+        if mode == "migrate" and from == "/plugins/inkbridge.koplugin.update-backup/moon_backup" then
+            return nil, "snapshot move fault"
+        end
+        if mode == "restore_snapshot" and from == "/plugins/inkbridge.koplugin.moon_backup" then
+            return nil, "snapshot restore fault"
+        end
+        if fail_once and from == "/plugins/inkbridge.koplugin.update-new/inkbridge.koplugin" then
+            fail_once = false
+            return nil, "replace fault"
+        end
+        if not files[from] then return nil, "missing source" end
+        local moved = {}
+        for path, mode in pairs(files) do
+            if path == from or path:sub(1, #from + 1) == from .. "/" then
+                moved[to .. path:sub(#from + 1)] = mode
+            end
+        end
+        for path in pairs(moved) do
+            local old = from .. path:sub(#to + 1)
+            files[old] = nil
+        end
+        for path, mode in pairs(moved) do files[path] = mode end
+        return true
+    end
+    local function purge(root)
+        local gone = {}
+        for path in pairs(files) do
+            if path == root or path:sub(1, #root + 1) == root .. "/" then gone[#gone + 1] = path end
+        end
+        for _, path in ipairs(gone) do files[path] = nil end
+        return true
+    end
+    local case_deps = {
+        lfs = { attributes = attributes },
+        util = { makePath = function(path) files[path] = "directory"; return true end },
+        ffiUtil = { dirname = deps.ffiUtil.dirname, purgeDir = purge },
+        Archiver = { Reader = { new = function()
+            return {
+                open = function() return true end, close = function() end,
+                iterate = function()
+                    local i = 0
+                    return function() i = i + 1; return entries[i] end
+                end,
+                extractToPath = function(_, _, path) files[path] = "file"; return true end,
+            }
+        end } },
+        hash_file = function() return hash end,
+        read_file = deps.read_file,
+        digest_matches = Update.digest_matches,
+        attributes = attributes, rename = rename, purge = purge,
+        remove = function(path) files[path] = nil end,
+    }
+    local installed = Installer.install("update.zip", "/plugins/inkbridge.koplugin", "sha256:" .. hash,
+        "0.3.21-alpha", case_deps)
+    local snapshot = (fail_replace or mode == "migrate") and "/plugins/inkbridge.koplugin/moon_backup/old.po.bak"
+        or "/plugins/inkbridge.koplugin.moon_backup/old.po.bak"
+    return installed, files[snapshot] == "file", files["/plugins/inkbridge.koplugin"] == "directory", files
+end
+local installed, kept, plugin_alive, migrated_files = migrate_case("success")
+check("在线更新将旧Moon快照迁出插件目录保留", installed and kept)
+check("迁移快照后新插件正常安装", plugin_alive)
+check("升级替换后入口文件完整保留", migrated_files["/plugins/inkbridge.koplugin/main.lua"] == "file")
+local rolled, restored, restored_plugin = migrate_case("replace")
+check("替换失败回滚旧Moon快照", not rolled and restored)
+check("替换失败恢复原插件目录", restored_plugin)
+local move_ok, original_kept, original_plugin = migrate_case("migrate")
+check("快照迁移失败拒绝更新并保留原快照", not move_ok and original_kept and original_plugin)
+local restore_ok, _, _, rescue_files = migrate_case("restore_snapshot")
+check("快照恢复失败仍保留独立快照和旧插件", not restore_ok
+    and rescue_files["/plugins/inkbridge.koplugin.moon_backup/old.po.bak"] == "file"
+    and rescue_files["/plugins/inkbridge.koplugin.update-backup"] == "directory")
+local collision_ok, _, _, collision_files = migrate_case("collision")
+check("迁移目标重名时另选目录不覆盖原快照", collision_ok
+    and collision_files["/plugins/inkbridge.koplugin.moon_backup/previous.po.bak"] == "file"
+    and collision_files["/plugins/inkbridge.koplugin.moon_backup-2/old.po.bak"] == "file")
+opened, renamed, extraction_mode = 0, 0, nil
+entries[#entries + 1] = { path = "inkbridge.koplugin/moon_backup/fake.po.bak", mode = "file", size = 1 }
+ok = Installer.install("update.zip", "/plugins/inkbridge.koplugin", "sha256:" .. hash, "0.3.21-alpha", deps)
+check("更新包携带用户备份目录拒绝安装", not ok and renamed == 0)
+
 print(string.format("\n合计：%d 通过，%d 失败", passed, failed))
 os.exit(failed == 0 and 0 or 1)

@@ -6,24 +6,24 @@
 
 ## 硬性要求
 
-1. **改任何 Lua 代码后必须跑完整回归测试**（2386 条断言，用桩替换 KOReader 的界面/网络模块，
+1. **改任何 Lua 代码后必须跑完整回归测试**（2471 条断言，用桩替换 KOReader 的界面/网络模块，
    **不需要设备**）：
 
    ```bash
-   luajit tests/moon_spec.lua       # 163 条  位置格式与 URL/目录拼接
+    luajit tests/moon_spec.lua       # 178 条  位置格式、URL/目录拼接与嵌套 EPUB 块映射
    luajit tests/moontxt_spec.lua    # 149 条  TXT 编码、UTF-16 分块显示坐标、短段确认回退与反向核对
-   luajit tests/moonsync_spec.lua   # 414 条  静读天下互通（读、写、上传设备来源、平台、目录换算、导航单元与字符坐标）
+    luajit tests/moonsync_spec.lua   # 461 条  静读天下互通（条件写入、备份、传输失败、平台、目录与字符坐标）
    luajit tests/update_spec.lua          #  59 条  版本比较、release 解析与安装包校验
-   luajit tests/update_install_spec.lua  #  57 条  ZIP 拒绝、事务替换、失败恢复及二次解压完整性
+    luajit tests/update_install_spec.lua  #  66 条  ZIP 拒绝、事务替换、失败恢复、Moon备份迁移及二次解压完整性
    luajit tests/fileio_spec.lua          #  51 条  临时写入、关闭失败、POSIX/Windows 替换、回滚及备份保护
    luajit tests/webdav_spec.lua          # 463 条  WebDAV 调度、配置隔离、重复请求保护、条件删除、同步预览与 UI 生命周期
-   luajit tests/main_spec.lua            # 210 条  主流程、桥墨平级页签与顺序、书籍工具原生委托、图标安装、关书自动上传、保留策略、设备名探测、状态页与更新流程、下载失败与安装异常、手动彩屏开关
+    luajit tests/main_spec.lua            # 219 条  主流程、桥墨平级页签与顺序、设备名、状态页、更新流程、远端基线及手动彩屏开关
    luajit tests/menu_spec.lua            #  33 条  原生下拉圆形图标、透明背景、间距、去除黑色反馈、动作委托、页签隔离、窄屏与DPI、配置刷新、子菜单返回
    luajit tests/rebuild_spec.lua         # 125 条  正文保留、章节识别与误判防护、卷层级、脚本内容、spine、打包回读、失败清理、取消、新副本身份、实际进度与节流
    luajit tests/state_spec.lua           #  84 条  位置记录、共享文件模块写入、首页章节不进入同步载荷
    luajit tests/home_spec.lua            # 195 条  首页书库对齐、统一记录卡片、章节摘要、逐条确认删除、关闭返回、元信息入口、分页与生命周期
    luajit tests/home_sync_spec.lua       #  52 条  首页只读补全、完整身份、限量、去重、离线、超时、部分失败、迟到回调与旧批量删除安全校验
-   luajit tests/library_spec.lua         #  48 条  本地及WebDAV递归扫描、文件夹层级、排序、完整身份归组、同名歧义与逐条删除守卫
+    luajit tests/library_spec.lua         #  53 条  本地及WebDAV递归扫描、服务器身份、文件夹层级、排序及逐条删除守卫
    luajit tests/calendar_spec.lua        #  23 条  离线农历、公农历对照、闰月、非法日期及支持边界
    luajit tests/home_preview_spec.lua    #  19 条  原书章节与正文选段、唯一锚点、标题与空章、跨文件续文、UTF8、分批读取、取消及原书身份变化守卫
    luajit tests/book_files_spec.lua      #  31 条  本地文件改名、阅读数据与历史迁移、保留保护、两种删除、名称与身份校验、操作失败与缓存隔离

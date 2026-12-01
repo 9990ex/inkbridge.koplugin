@@ -225,28 +225,111 @@ local BLOCK_TAGS = {
 -- 把一章 HTML 拆成「块级文本」数组。
 --
 -- 口径必须与静读天下一致:按文档顺序累加各块文本、块内去掉所有空白。
--- 这里用**手写扫描**而不是模式里的选择分支 —— Lua 模式没有 `|`,无法一次匹配多种标签。
--- 做法是:找到每个开标签,再找它**第一个**同名的闭合标签,取出其中文字,然后从闭合标签之后继续。
--- 外层 div 因此只吞到它自己的第一个 </div>(通常是那张空的 logo 图),不会重复计算内层文字。
+-- 以轻量标签栈保留嵌套结构；容器内存在段落时逐段输出，不让 div 吞掉 p。
 function Moon.blocks_tagged_from_html(html)
-    local blocks = {}
-    local pos, len = 1, #html
-    while pos <= len do
-        local s, e, name = html:find("<(%a[%w]*)[^>]*>", pos)
-        if not s then break end
-        name = name:lower()
-        if BLOCK_TAGS[name] then
-            local close_s, close_e = html:find("</" .. name .. ">", e + 1, true)  -- 纯文本查找
-            if close_s then
-                local text = Moon.plain_text(html:sub(e + 1, close_s - 1))
-                if text ~= "" then blocks[#blocks + 1] = { tag = name, text = text } end
-                pos = close_e + 1
-            else
-                pos = e + 1          -- 没有闭合标签:跳过这个开标签
+    html = tostring(html or "")
+    local root = { children = {} }
+    local stack, pos, len = { root }, 1, #html
+    local function find_raw_close(name, from)
+        local cursor = from
+        while true do
+            local closing = html:find("</", cursor, true)
+            if not closing then return nil end
+            local suffix_start = closing + 2
+            local candidate = html:sub(suffix_start, suffix_start + #name - 1):lower()
+            if candidate == name then
+                local _, ending = html:find("^%s*>", suffix_start + #name)
+                if ending then return ending end
             end
-        else
-            pos = e + 1
+            cursor = closing + 2
         end
+    end
+    local function append(text)
+        if text ~= "" then
+            local children = stack[#stack].children
+            children[#children + 1] = text
+        end
+    end
+
+    while pos <= len do
+        local start_tag, end_tag = html:find("<[^>]*>", pos)
+        if not start_tag then append(html:sub(pos)); break end
+        append(html:sub(pos, start_tag - 1))
+        local token = html:sub(start_tag, end_tag)
+        if token:sub(1, 4) == "<!--" then
+            local comment_end = html:find("-->", start_tag + 4, true)
+            if comment_end then pos = comment_end + 3 else break end
+        else
+            local closing = token:match("^<%s*/") ~= nil
+            local self_closing = token:match("/%s*>") ~= nil
+            local name = token:match("^<%s*/?%s*([%a][%w:_%-]*)")
+            name = name and name:lower()
+            local block_name = name == "body" and "div" or name
+            if name == "script" or name == "style" then
+                if not closing and not self_closing then
+                    local close_end = find_raw_close(name, end_tag + 1)
+                    if close_end then pos = close_end + 1 else break end
+                else
+                    pos = end_tag + 1
+                end
+            elseif name == "body" or (name and BLOCK_TAGS[name]) then
+                if closing then
+                    for i = #stack, 2, -1 do
+                        if stack[i].tag == block_name then
+                            for j = #stack, i, -1 do stack[j] = nil end
+                            break
+                        end
+                    end
+                else
+                    -- 异常深层结构不猜坐标；空结果会被读写流程按无正文拒绝。
+                    if #stack >= 258 then return {} end
+                    local node = { tag = block_name, children = {} }
+                    local parent = stack[#stack].children
+                    parent[#parent + 1] = node
+                    if not self_closing then
+                        stack[#stack + 1] = node
+                    end
+                end
+                pos = end_tag + 1
+            else
+                append(token)
+                pos = end_tag + 1
+            end
+        end
+    end
+
+    local blocks = {}
+    local function emit(tag, chunks)
+        local text = Moon.plain_text(table.concat(chunks))
+        if text ~= "" then blocks[#blocks + 1] = { tag = tag, text = text } end
+    end
+    local function flatten(node)
+        local has_block_child = false
+        for _, child in ipairs(node.children) do
+            if type(child) == "table" then has_block_child = true; break end
+        end
+        if not has_block_child then
+            local chunks = {}
+            for _, child in ipairs(node.children) do
+                if type(child) == "string" then chunks[#chunks + 1] = child end
+            end
+            emit(node.tag, chunks)
+            return
+        end
+        local chunks = {}
+        for _, child in ipairs(node.children) do
+            if type(child) == "table" then
+                emit(node.tag, chunks)
+                chunks = {}
+                flatten(child)
+            else
+                chunks[#chunks + 1] = child
+            end
+        end
+        emit(node.tag, chunks)
+    end
+    for _, child in ipairs(root.children) do
+        if type(child) == "table" then flatten(child) end
     end
     return blocks
 end

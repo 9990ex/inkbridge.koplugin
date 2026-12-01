@@ -1035,6 +1035,47 @@ do
     G_reader_settings = previous
 end
 
+do
+    local previous, original_list = G_reader_settings, WebDAV.list_history
+    local settings, remote_time, prompts = {}, 100, 0
+    G_reader_settings = {
+        readSetting = function(_, key) return settings[key] end,
+        saveSetting = function(_, key, value) settings[key] = value end,
+    }
+    local entry = { book_id = string.rep("a", 32) }
+    local p = new_plugin()
+    p._book_context = function() return entry end
+    p._auto_check_moon = function() end
+    local offered
+    p._ask_remote_update = function(_, _, updates) prompts = prompts + 1; offered = updates end
+    local success, records = true, true
+    WebDAV.list_history = function(_, _, cb)
+        cb(success, records and {{text="book-1201-120000-Phone.aaaaaaaa.InkBridge.txt", url="/sync/r", modification=remote_time}} or {})
+    end
+    connected = true
+    p:_auto_check_remote()
+    eq("首次读取建立设备基线", p:_get_seen(entry.book_id).Phone, 100)
+    eq("首次读取不打扰", prompts, 0)
+    p._auto_check_at = nil; remote_time = 200
+    p:_auto_check_remote()
+    eq("远端变化后提示", prompts, 1)
+    eq("未操作确认框前不提前吞掉新版本", p:_get_seen(entry.book_id).Phone, 100)
+    eq("提示携带最新服务器时间", offered and offered[1].time, 200)
+    InkBridge._ask_remote_update(p, entry, offered)
+    shown[#shown].cancel_callback()
+    eq("忽略后记录已看过的新时间", p:_get_seen(entry.book_id).Phone, 200)
+    p._auto_check_at = nil
+    p:_auto_check_remote()
+    eq("同版本不重复提示", prompts, 1)
+    p._auto_check_at = nil; success = false
+    p:_auto_check_remote()
+    eq("读取失败不改基线", p:_get_seen(entry.book_id).Phone, 200)
+    p._auto_check_at = nil; success = true; records = false
+    p:_auto_check_remote()
+    eq("空历史不清空已有基线", p:_get_seen(entry.book_id).Phone, 200)
+    G_reader_settings, WebDAV.list_history = previous, original_list
+end
+
 print(string.format("\n合计：%d 通过，%d 失败", passed, failed))
 if failed > 0 then os.exit(1) end
 print("全部通过。")

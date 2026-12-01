@@ -79,6 +79,11 @@ function Installer.install(archive_path, plugin_dir, expected_digest, expected_v
             invalid = "ZIP 含有重复路径：" .. path
             break
         end
+        if path == "inkbridge.koplugin/moon_backup"
+                or path:sub(1, #"inkbridge.koplugin/moon_backup/") == "inkbridge.koplugin/moon_backup/" then
+            invalid = "ZIP 不得携带用户备份目录"
+            break
+        end
         seen[path] = entry
         if path == "inkbridge.koplugin" or path == "inkbridge.koplugin/" then
             plugin_root = true
@@ -164,15 +169,38 @@ function Installer.install(archive_path, plugin_dir, expected_digest, expected_v
         purge(stage)
         return false, "无法备份现有插件：" .. tostring(err)
     end
-    ok, err = rename(staged_plugin, plugin_dir)
-    if not ok then
+    -- 旧版把用户快照放在插件内；迁到插件旁独立目录，绝不能随旧代码清理掉。
+    local old_snapshots = backup .. "/moon_backup"
+    local new_snapshots = plugin_dir .. ".moon_backup"
+    local suffix = 1
+    while attributes(new_snapshots) do
+        suffix = suffix + 1
+        new_snapshots = plugin_dir .. ".moon_backup-" .. suffix
+    end
+    local has_snapshots = attributes(old_snapshots) ~= nil
+    local function restore_old(reason, moved)
+        if moved then
+            local restored, restore_err = rename(new_snapshots, old_snapshots)
+            if not restored then
+                return false, "安装失败且恢复备份目录失败；请保留 " .. stage .. " 和 " .. backup
+                    .. "，原快照保留在 " .. new_snapshots .. "（" .. tostring(restore_err) .. "）"
+            end
+        end
         local restored, restore_err = rename(backup, plugin_dir)
         purge(stage)
         if not restored then
             return false, "安装失败且自动恢复失败；原插件备份保留在 "
                 .. backup .. "（" .. tostring(restore_err) .. "）"
         end
-        return false, "替换插件失败，已恢复旧版本：" .. tostring(err)
+        return false, "替换插件失败，已恢复旧版本：" .. tostring(reason)
+    end
+    if has_snapshots then
+        ok, err = rename(old_snapshots, new_snapshots)
+        if not ok then return restore_old("无法保留旧进度备份：" .. tostring(err), false) end
+    end
+    ok, err = rename(staged_plugin, plugin_dir)
+    if not ok then
+        return restore_old(err, has_snapshots)
     end
 
     purge(backup)

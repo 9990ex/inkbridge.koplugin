@@ -35,6 +35,10 @@ local http_reply = nil          -- 每个用例可换：function(req) -> 与 soc
 local list_folder_reply = nil   -- 每个用例可换：peek_po 取服务器时间时走的目录列表
 local list_folder_calls = {}
 local settings = {}
+local default_po = "1785683827794*0@0#0:0%"
+package.preload["datastorage"] = function()
+    return { getSettingsDir = function() return (os.getenv("TEMP") or "/tmp") .. "/ib-moonsync-settings" end }
+end
 
 _G.G_reader_settings = {
     readSetting = function(_, k) return settings[k] end,
@@ -70,7 +74,11 @@ end
 -- human_age 给一份等价实现:真机上是 WebDAV.human_age,它本身在 webdav_spec 里有测试;
 -- 这里要验的是 peek_label 的**拼装**,不是时间格式化。
 package.preload["inkbridge_webdav"] = function()
-    return { human_age = function(s)
+    return { strong_etag = function(etag)
+        return type(etag) == "string" and etag:sub(1, 1) == '"' and etag:sub(-1) == '"'
+            and #etag >= 2 and not etag:sub(2, -2):find('[%c" ]')
+    end,
+    human_age = function(s)
         if not s or s < 0 then return "未知" end
         if s < 60 then return "刚刚" end
         local m = math.floor(s / 60)
@@ -95,6 +103,12 @@ package.preload["ffi/util"] = function()
     return { makePath = function(dir)
         local cmd = is_windows and ('mkdir "' .. dir .. '" 2>nul') or ('mkdir -p "' .. dir .. '"')
         os.execute(cmd)
+    end }
+end
+package.preload["util"] = function()
+    return { makePath = function(dir)
+        local a, b, c = os.execute(is_windows and ('mkdir "' .. dir .. '" 2>nul') or ('mkdir -p "' .. dir .. '"'))
+        return a == 0 or a == true, tostring(b or c)
     end }
 end
 
@@ -228,8 +242,8 @@ package.preload["socket.http"] = function()
     return { request = function(req)
         last_request = req
         if http_reply then return http_reply(req) end
-        if req.sink then req.sink("ABCD") end     -- 回放 GET 的正文
-        return 1, 200, {}, "HTTP/1.1 200 OK"
+        if req.sink then req.sink(default_po) end
+        return 1, 200, { etag = '"v1"' }, "HTTP/1.1 200 OK"
     end }
 end
 package.preload["ltn12"] = function()
@@ -246,6 +260,13 @@ end
 
 local Moon = require("inkbridge_moon")
 local MS   = dofile(PLUGIN_DIR .. "/inkbridge_moonsync.lua")
+local function push_plugin(job, server)
+    server = server or { type = "webdav", address = "https://dav", url = "Books" }
+    job.filename = job.filename or "book.epub.po"
+    job.url = Moon.build_url(server.address, server.url, MS.get_dir(), job.filename)
+    return { path = os.getenv("TEMP") or "/tmp", server = server,
+        ui = { document = { file = job.filename:gsub("%.po$", "") } } }
+end
 
 -- 后面的用例会把 MS.request 换成桩(模拟服务器超时/500/403)。**原始实现先留一份**:
 -- 桩一旦忘了还原就会泄漏到后面的用例,表现为"我改的是 A,坏的却是 B"的假故障 ——
@@ -479,7 +500,15 @@ do
     settings[key] = { total = 27, starts = { 0 }, html_to_item = {}, item_count = 4, moon_spine_offset = 1 }
     local rebuilt, reused = MS.moon_book_metrics("fake-gap.epub")
     eq("旧封面偏移缓存必须重建", reused, false)
-    eq("缓存记录新坐标模型版本", rebuilt and rebuilt.coordinate_version, 2)
+    eq("缓存记录新坐标模型版本", rebuilt and rebuilt.coordinate_version, 3)
+    local stale = {}; for k, v in pairs(rebuilt) do stale[k] = v end
+    stale.coordinate_version, stale.total = 2, 1
+    settings[key] = stale
+    local refreshed, reused_old = MS.moon_book_metrics("fake-gap.epub")
+    check("旧分块模型缓存强制重算", reused_old == false and refreshed.total ~= 1)
+    settings["inkbridge_moon_metrics:fake.epub"] = { total = 1, starts = { 0 } }
+    local new_text, reused_text = MS.book_metrics("fake.epub")
+    check("旧正文总字数缓存强制重算", reused_text == false and new_text.total == 21)
 end
 
 -- ── HTTP 请求构造 ──────────────────────────────────────────────────────────
@@ -506,9 +535,24 @@ do
     last_request = nil
     local c2, s2, b2 = MS.request(server, "https://dav/x.po", "GET")
     eq("GET 返回码", c2, 200)
-    eq("GET 收回了正文", b2, "ABCD")
+    eq("GET 收回了正文", b2, default_po)
     check("GET 没有 source", last_request.source == nil)
     check("GET 有 sink", last_request.sink ~= nil)
+    MS.request(server, "https://dav/x.po", "PUT", "LINE", { ["If-Match"] = '"v1"' })
+    eq("PUT发送条件头", last_request.headers["If-Match"], '"v1"')
+    eq("请求不跟随重定向", last_request.redirect, false)
+    local saved_reply = http_reply
+    http_reply = function(req)
+        if req.sink then req.sink(default_po) end
+        return nil, "timeout"
+    end
+    eq("传输失败不得返回HTTP成功", MS.request(server, "https://dav/x.po", "GET"), nil)
+    local plugin = { server = { type = "webdav", address = "https://dav", url = "Books" }, ui = { document = { file = "fake.epub" } } }
+    eq("fetch_po部分正文后失败不返回记录", MS.fetch_po(plugin), nil)
+    http_reply = function() return 1, 404, {}, "Not Found" end
+    local _, _, missing_code = MS.fetch_po(plugin)
+    eq("fetch_po明确区分404", missing_code, 404)
+    http_reply = saved_reply
 end
 
 -- ── 备份 ───────────────────────────────────────────────────────────────────
@@ -536,7 +580,20 @@ do
         if second_path then os.remove(second_path) end
     end
     eq("没有内容时不备份", MS.backup_po({ path = tmp }, "book.epub.po", ""), nil)
-    eq("拿不到插件目录时报错", MS.backup_po({}, "book.epub.po", "X"), nil)
+    local original_storage = package.loaded["datastorage"]
+    package.loaded["datastorage"] = {}
+    eq("拿不到设置目录时报错", MS.backup_po({}, "book.epub.po", "X"), nil)
+    package.loaded["datastorage"] = original_storage
+    eq("备份名拒绝路径穿越", MS.backup_po({}, "../book.po", "X"), nil)
+    eq("备份名拒绝反斜杠", MS.backup_po({}, "..\\book.po", "X"), nil)
+    eq("备份名拒绝NUL", MS.backup_po({}, "book\0.po", "X"), nil)
+    check("新备份位于持久设置目录", path and path:find("/ib-moonsync-settings/inkbridge/moon_backup/", 1, true) ~= nil)
+    local util = require("util")
+    local original_make = util.makePath
+    util.makePath = function() return false, "mkdir denied" end
+    local no_dir, dir_err = MS.backup_po({}, "book.po", "old")
+    check("持久目录创建失败不写备份", no_dir == nil and dir_err:find("mkdir denied", 1, true))
+    util.makePath = original_make
 
     local FileIO = require("inkbridge_fileio")
     local original_write = FileIO.write
@@ -564,37 +621,86 @@ do
     local new_line = "1785683827794*1146@0#458:93.8%"
     local old_line = "1785683827794*1146@0#458:94%"
     local calls = {}
+    local job = { body = new_line, old_body = old_line, filename = "book.epub.po", section = 1146, hash = 458 }
+    local plugin = push_plugin(job)
+    local original_backup, backup_count = MS.backup_po, 0
+    MS.backup_po = function() backup_count = backup_count + 1; return "snapshot.bak" end
 
-    MS.request = function(_, url, method, body)
-        calls[#calls + 1] = { url = url, method = method, body = body }
+    MS.request = function(_, url, method, body, headers)
+        calls[#calls + 1] = { url = url, method = method, body = body, headers = headers }
         if method == "PUT" then return 201, "Created", nil, nil end
-        return 200, "OK", new_line .. "\n", nil
+        if #calls == 1 then return 200, "OK", old_line, nil, { etag = '"v1"' } end
+        return 200, "OK", new_line .. "\n", nil, { etag = '"v1"' }
     end
 
     shown = {}
-    MS._do_push({ path = tmp, server = { type = "webdav" } }, {
-        url = "https://dav/x.po", body = new_line, old_body = old_line,
-        filename = "book.epub.po", section = 1146, hash = 458,
-    })
-    eq("先 PUT 再 GET", #calls, 2)
-    eq("第一次是 PUT", calls[1].method, "PUT")
-    eq("PUT 的正文就是新行", calls[1].body, new_line)
-    eq("第二次是 GET(回读)", calls[2].method, "GET")
+    MS._do_push(plugin, job)
+    eq("先 GET核对、PUT、再GET回读", #calls, 3)
+    eq("先读取原值", calls[1].method, "GET")
+    eq("第二次是 PUT", calls[2].method, "PUT")
+    eq("PUT 的正文就是新行", calls[2].body, new_line)
+    eq("PUT 携带 If-Match", calls[2].headers["If-Match"], '"v1"')
+    eq("第三次是 GET回读", calls[3].method, "GET")
     check("回读一致时明确报成功",
           shown[#shown] ~= nil and shown[#shown].text:find("一致 ✓", 1, true) ~= nil,
           shown[#shown] and shown[#shown].text)
     check("报出了备份路径",
-          shown[#shown] ~= nil and shown[#shown].text:find("备份：", 1, true) ~= nil)
+           shown[#shown] ~= nil and shown[#shown].text:find("备份：", 1, true) ~= nil)
+    eq("覆盖前只生成一份备份", backup_count, 1)
+    for _, mode in ipairs({ "changed", "no_etag", "weak_etag" }) do
+        local writes, backups_before = 0, backup_count
+        MS.request = function(_, _, method)
+            if method == "PUT" then writes = writes + 1 end
+            if mode == "changed" then return 200, "OK", "changed remote" end
+            return 200, "OK", old_line, nil, mode == "weak_etag" and { etag = 'W/"v1"' } or nil
+        end
+        eq("无法安全确认时拒绝覆盖 " .. mode, MS._do_push(plugin, job, { silent = true }), false)
+        eq("拒绝覆盖不发送PUT " .. mode, writes, 0)
+        eq("拒绝覆盖前不制造备份 " .. mode, backup_count, backups_before)
+    end
+    local wrong = {}; for k, v in pairs(job) do wrong[k] = v end
+    local wrong_calls = 0
+    MS.request = function() wrong_calls = wrong_calls + 1 end
+    wrong.url = "https://dav/other.epub.po"
+    eq("EPUB错误URL拒绝", MS._do_push(plugin, wrong, { silent = true }), false)
+    eq("EPUB错URL不发任何请求", wrong_calls, 0)
+    wrong.url, wrong.filename = job.url, "other.epub.po"
+    eq("EPUB错误文件名拒绝", MS._do_push(plugin, wrong, { silent = true }), false)
+    eq("EPUB错文件不发任何请求", wrong_calls, 0)
+    for _, rejection in ipairs({ 403, 412, 500 }) do
+        MS.request = function(_, _, method)
+            if method == "GET" then return 200, "OK", old_line, nil, { etag = '"v1"' } end
+            return rejection, "Rejected"
+        end
+        eq("EPUB条件PUT拒绝不得报成功 " .. rejection, MS._do_push(plugin, job, { silent = true }), false)
+    end
+    local missing = { body = new_line, filename = "book.epub.po", create_missing = true, section = 1, hash = 2 }
+    local missing_plugin = push_plugin(missing)
+    local new_calls, backups_before = {}, backup_count
+    MS.request = function(_, url, method, body, conditions)
+        new_calls[#new_calls + 1] = method
+        if #new_calls == 1 then return 404, "Not Found" end
+        if method == "PUT" then
+            eq("条件创建仅针对尚不存在的目标", conditions["If-None-Match"], "*")
+            return 201
+        end
+        return 200, "OK", new_line
+    end
+    eq("明确404的EPUB允许条件创建并回读", MS._do_push(missing_plugin, missing, { silent = true }), true)
+    eq("条件创建完成GET PUT GET", table.concat(new_calls, ","), "GET,PUT,GET")
+    eq("不存在的目标不制造虚假旧备份", backup_count, backups_before)
+    local writes = 0
+    MS.request = function(_, _, method)
+        if method == "PUT" then writes = writes + 1 end
+        return 200, "OK", old_line
+    end
+    eq("原本缺失但现在已存在时停止创建", MS._do_push(missing_plugin, missing, { silent = true }), false)
+    eq("目标已存在时不PUT", writes, 0)
 
     -- 服务器报错:必须说清楚"云端没被改动"
-    MS.request = function()
-        return 500, "Internal Server Error", nil, nil
-    end
+    MS.request = function() return 500, "Internal Server Error" end
     shown = {}
-    MS._do_push({ path = tmp, server = {} }, {
-        url = "https://dav/x.po", body = new_line, old_body = old_line,
-        filename = "book.epub.po", section = 1146, hash = 458,
-    })
+    MS._do_push(plugin, job)
     check("服务器 500 要报失败", shown[#shown] ~= nil
           and shown[#shown].text:find("写入失败", 1, true) ~= nil)
     check("并说明云端未被改动", shown[#shown] ~= nil
@@ -603,48 +709,52 @@ do
     -- 传输层直接失败(返回 nil):也不能崩
     MS.request = function() return nil, nil, nil, "连接超时" end
     shown = {}
-    MS._do_push({ path = tmp, server = {} }, {
-        url = "https://dav/x.po", body = new_line, old_body = nil,
-        filename = "book.epub.po", section = 1146, hash = 458,
-    })
+    MS._do_push(plugin, job)
     check("传输失败要说清原因", shown[#shown] ~= nil
           and shown[#shown].text:find("连接超时", 1, true) ~= nil)
 
-    local job = { url = "https://dav/x.po", body = new_line, old_body = old_line,
-        filename = "book.epub.po", section = 1146, hash = 458 }
-    local original_backup = MS.backup_po
+    job = { body = new_line, old_body = old_line, filename = "book.epub.po", section = 1146, hash = 458 }
+    plugin = push_plugin(job)
     local requests = 0
-    MS.request = function() requests = requests + 1; return 201 end
+    MS.request = function(_, _, method)
+        if method == "PUT" then requests = requests + 1 end
+        if method == "PUT" then return 201 end
+        return 200, "OK", old_line, nil, { etag = '"v1"' }
+    end
     for _, mode in ipairs({ "failure", "exception" }) do
         MS.backup_po = function()
             if mode == "exception" then error("backup failed") end
             return nil, "disk full"
         end
-        local ok, brief = MS._do_push({ path = tmp, server = {} }, job, { silent = true })
+        local ok, brief = MS._do_push(plugin, job, { silent = true })
         eq("EPUB备份失败不报告写入成功 " .. mode, ok, false)
         check("EPUB备份失败保留说明 " .. mode, brief:find("备份失败", 1, true) ~= nil)
     end
     eq("EPUB备份失败或异常均不发PUT", requests, 0)
     MS.backup_po = original_backup
 
-    job.old_body = nil
+    job.old_body, job.create_missing = nil, true
     for _, mode in ipairs({ "put_exception", "get_exception", "bad_status" }) do
-        MS.request = function(_, url, method, body)
+        local calls_for_mode = 0
+        MS.request = function(_, url, method, body, headers)
             eq("EPUB只访问当前目标 " .. mode, url, job.url)
+            calls_for_mode = calls_for_mode + 1
+            if method == "GET" and calls_for_mode == 1 then return 404, "Not Found" end
             if method == "PUT" then
                 if mode == "put_exception" then error("request failed") end
+                eq("新建带If-None-Match " .. mode, headers["If-None-Match"], "*")
                 return 201
             end
             if mode == "get_exception" then error("verify failed") end
             return 500, "Server Error", new_line
         end
         shown = {}
-        eq("EPUB请求异常或错误回读不能报告成功 " .. mode,
-            MS._do_push({ path = tmp, server = {} }, job), false)
+        eq("EPUB请求异常或错误回读不能报告成功 " .. mode, MS._do_push(plugin, job), false)
         if mode == "put_exception" then
             check("EPUB传输异常不谎报云端未改动", shown[#shown].text:find("确认状态", 1, true) ~= nil)
         end
     end
+    MS.backup_po = original_backup
 end
 
 -- ── 顺手写回(上传进度时自动执行) ──────────────────────────────────────────
@@ -689,13 +799,24 @@ do
     eq("类别是 skip", kind_h, "skip")
     check("原因说得清", type(err_h) == "string" and err_h:find("段落", 1, true) ~= nil, err_h)
 
-    -- 没有账号级常量:这是真问题,要归到 error
+    -- 明确404才可借已学习样本创建；普通读取失败不得创建。
+    local saved_fetch = MS.fetch_po
+    MS.fetch_po = function() return nil, "HTTP 404", 404 end
     local saved_ref = settings["inkbridge_moon_book_ref"]
     settings["inkbridge_moon_book_ref"] = nil
     local job_e, _, kind_e = MS.build_push_job(plugin)
     eq("没有常量时算不出", job_e, nil)
     eq("类别是 error", kind_e, "error")
     settings["inkbridge_moon_book_ref"] = saved_ref
+    local created = MS.build_push_job(plugin)
+    check("404且已有样本可准备条件创建", created and created.create_missing == true and not created.old_body)
+    for _, failure in ipairs({ "HTTP 503", "timeout", "HTTP 403" }) do
+        MS.fetch_po = function() return nil, failure end
+        eq("EPUB读取失败不借旧样本创建 " .. failure, MS.build_push_job(plugin), nil)
+    end
+    MS.fetch_po = function() return "invalid progress" end
+    eq("EPUB原记录格式无效不覆盖", MS.build_push_job(plugin), nil)
+    MS.fetch_po = saved_fetch
 end
 
 print("== 顺手写回:开关与静默 ==")
@@ -720,10 +841,14 @@ do
 
     -- 让 PUT/GET 自洽:GET 回读到的就是刚写下去的那一行
     local last_put
+    local saved_fetch = MS.fetch_po
+    MS.fetch_po = function() return default_po end
     MS.request = function(_, _, method, body)
         if method == "PUT" then last_put = body; return 201, "Created", nil, nil end
-        return 200, "OK", last_put, nil
+        return 200, "OK", last_put or default_po, nil, { etag = '"v1"' }
     end
+    local saved_backup = MS.backup_po
+    MS.backup_po = function() return "test-snapshot.bak" end
 
     shown = {}
     local note = MS.auto_push(plugin)
@@ -744,6 +869,8 @@ do
     check("并且给出可读原因", type(brief) == "string"
           and brief:find("写入失败", 1, true) ~= nil, brief)
     MS.request = REAL_REQUEST   -- 还原,别把假的 500 留给后面的用例
+    MS.fetch_po = saved_fetch
+    MS.backup_po = saved_backup
 
     -- skip 类别自动保持沉默
     local doc_h = {
@@ -1382,7 +1509,7 @@ do
         calls[#calls+1] = method
         eq("TXT绝不写其他书", url, job.url)
         if method == "PUT" then eq("TXT准确写入新记录", body, job.body); return 201 end
-        return 200, "OK", #calls == 1 and old_line or job.body
+        return 200, "OK", #calls == 1 and old_line or job.body, nil, { etag = '"v1"' }
     end
     local ok = MS._do_push(plugin, job, {silent=true})
     eq("TXT回读成功", ok, true)
@@ -1402,7 +1529,7 @@ do
     wrong.filename=job.filename; wrong.url="https://dav/other.txt.po"
     eq("TXT错误URL拒绝", MS._do_push(plugin, wrong, {silent=true}), false)
     eq("TXT错URL无网络操作", count, 0)
-    MS.request=function() count=count+1; return 200,"OK",old_line end
+    MS.request=function() count=count+1; return 200,"OK",old_line,nil,{etag='"v1"'} end
     MS.backup_po=function() return nil,"disk full" end
     count=0
     eq("TXT备份失败拒绝PUT", MS._do_push(plugin, job, {silent=true}), false)
@@ -1414,7 +1541,7 @@ do
         local n=0
         MS.request=function(_, _, method)
             n=n+1
-            if n==1 then return 200,"OK",old_line end
+            if n==1 then return 200,"OK",old_line,nil,{etag='"v1"'} end
             if method=="PUT" then
                 if mode=="reject" then return 403,"Forbidden" end
                 if mode=="throw" then error("PUT uncertain") end

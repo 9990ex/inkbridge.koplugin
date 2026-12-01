@@ -25,6 +25,15 @@ function Library.client(plugin, server)
     return setmetatable({ server = server }, { __index = plugin })
 end
 
+-- 同目录名不等于同服务器；账号不同也可能对应完全不同的根目录。
+function Library.same_target(a, b)
+    if type(a) ~= "table" or type(b) ~= "table" then return false end
+    for _, key in ipairs({ "type", "address", "url", "username", "password" }) do
+        if (a[key] or "") ~= (b[key] or "") then return false end
+    end
+    return true
+end
+
 -- 默认使用用户已设置的书库目录或当前文件管理器目录，不猜测设备路径。
 function Library.localRoot(plugin)
     local settings = G_reader_settings
@@ -454,7 +463,7 @@ function Library.scan(plugin, done)
                 if not folder then
                     local sync_server = client.sync_server
                     if type(sync_server) ~= "table" or sync_server.type ~= "webdav"
-                            or sync_server.url == client.server.url then
+                            or Library.same_target(sync_server, client.server) then
                         table.sort(items, function(a, b) return (tonumber(a.modification) or 0) > (tonumber(b.modification) or 0) end)
                         defer(next_item)
                     else

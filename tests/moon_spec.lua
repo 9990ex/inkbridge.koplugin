@@ -343,5 +343,33 @@ do
     eq("compact 容忍 nil", Moon.compact(nil), "")
 end
 
+do
+    local html = '<body><DIV>前言<div><h2>标题</h2><p>甲乙<span>丙丁</span></p>'
+        .. '<div><p>戊己庚辛</p></div>尾注</div>后记</DIV></body>'
+    local blocks = Moon.blocks_tagged_from_html(html)
+    eq("嵌套容器保留全部六块", #blocks, 6)
+    eq("容器直接正文仍计数", blocks[1] and blocks[1].text, "前言")
+    eq("嵌套标题保留标签", blocks[2] and blocks[2].tag, "h2")
+    eq("内层段落不被div吞掉", blocks[3] and blocks[3].tag, "p")
+    eq("行内标签不拆段", blocks[3] and blocks[3].text, "甲乙丙丁")
+    eq("首段累计标题和前言", Moon.offset_from_tagged(blocks, 1, 0), 4)
+    eq("第二段累计不重算容器", Moon.offset_from_tagged(blocks, 2, 1), 9)
+    eq("嵌套容器文字总数不重复", Moon.utf8_len(table.concat(Moon.blocks_from_html(html))), 16)
+    local mixed = Moon.blocks_tagged_from_html('<div><!-- <p>假段</p> --><script>a < b</script>'
+        .. '<style>x > p {}</STYLE  ><P>真<span>正</span>段</P></div>')
+    eq("注释脚本样式不当正文", #mixed, 1)
+    eq("大写段落标签可识别", mixed[1] and mixed[1].tag, "p")
+    eq("保留实际正文", mixed[1] and mixed[1].text, "真正段")
+    local unclosed = Moon.blocks_tagged_from_html('<div><p>未闭合正文')
+    eq("未闭合容器仍保留段落", unclosed[1] and unclosed[1].tag, "p")
+    local selfclosed = Moon.blocks_tagged_from_html('<div><script/><style /><p>正文</p></div>')
+    eq("自闭合脚本样式不吞后文", selfclosed[1] and selfclosed[1].text, "正文")
+    eq("异常深度拒绝猜坐标", #Moon.blocks_tagged_from_html(string.rep("<div>", 300) .. "<p>正文</p>"), 0)
+    local body_text = Moon.blocks_tagged_from_html("<body>前言<div>中段</div>尾注</body>")
+    eq("body直写正文完整保留", table.concat((function()
+        local texts = {}; for i, b in ipairs(body_text) do texts[i] = b.text end; return texts
+    end)()), "前言中段尾注")
+end
+
 print(string.format("\n合计：%d 通过，%d 失败", passed, failed))
 os.exit(failed == 0 and 0 or 1)

@@ -122,6 +122,25 @@ check("书库扫描包含根目录与嵌套电子书", scan_result and scan_resu
     and scan_result[4][2].path == "/books/fiction/series/Nested.pdf")
 check("递归扫描仍提取目录内墨桥历史", scan_result and #scan_result[2] == 1
     and scan_result[2][1].book_id == id)
+do
+    local base = { type = "webdav", address = "https://library.invalid", url = "/books", username = "a", password = "p" }
+    for _, key in ipairs({ "address", "username", "password", "url" }) do
+        local target = {}; for k, v in pairs(base) do target[k] = v end
+        target[key] = "different"
+        local listed, completed = {}, false
+        package.loaded["inkbridge_webdav"].list_folder = function(client, _, cb)
+            listed[#listed + 1] = client.server
+            cb(true, {})
+        end
+        Library.scan({ server = base, sync_server = target }, function(ok) completed = ok end)
+        check("独立同步目标不因同目录被跳过 " .. key, completed and #listed == 2 and listed[2] == target)
+    end
+    local equal = {}; for k, v in pairs(base) do equal[k] = v end
+    local count = 0
+    package.loaded["inkbridge_webdav"].list_folder = function(_, _, cb) count = count + 1; cb(true, {}) end
+    Library.scan({ server = base, sync_server = equal }, function() end)
+    check("完全相同的服务器账号目录只扫描一次", count == 1)
+end
 package.loaded["inkbridge_webdav"], package.loaded["ui/network/manager"] = old_webdav, old_network
 package.loaded["ui/uimanager"], package.loaded["inkbridge_home_sync"] = old_ui, old_home_sync
 
