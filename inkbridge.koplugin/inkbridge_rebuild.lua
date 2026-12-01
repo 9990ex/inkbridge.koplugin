@@ -357,6 +357,8 @@ function Rebuild.convert(source, dest, opts, deps)
                     if bytes >= PART_BYTES then
                         flush()
                         current = { title = current.title .. "（续）", depth = current.depth }
+                        body[1] = "<h1>" .. escape(current.title) .. "</h1>"
+                        bytes = #body[1]
                     end
                     local line = "<p>" .. escape(text) .. "</p>"
                     body[#body + 1], bytes = line, bytes + #line

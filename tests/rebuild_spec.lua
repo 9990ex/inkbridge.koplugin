@@ -182,6 +182,14 @@ check("跨正文文件的同名标题均保留", result and result.sections == 2
     and has(written["OEBPS/chapter_00001.xhtml"], "<h1>重逢</h1>")
     and has(written["OEBPS/chapter_00002.xhtml"], "<h1>重逢</h1>"))
 files["OPS/a.xhtml"], files["OPS/b.xhtml"] = original_a, original_b
+files["OPS/a.xhtml"] = '<h1>第一章</h1>'
+    .. string.rep('<p>' .. string.rep("甲", 40000) .. '</p>', 3) .. '<p>续篇正文。</p>'
+result = convert()
+check("长章节按阈值拆成续篇", result and written["OEBPS/chapter_00002.xhtml"] ~= nil)
+check("续篇正文包含独立标题", has(written["OEBPS/chapter_00002.xhtml"], "<h1>第一章（续）</h1>"))
+check("续篇没有漏掉阈值后的正文", has(written["OEBPS/chapter_00002.xhtml"], "<p>续篇正文。</p>"))
+check("续篇目录与正文标题一致", has(written["OEBPS/toc.ncx"], "<text>第一章（续）</text>"))
+files["OPS/a.xhtml"] = original_a
 exists = "file"
 result = convert()
 check("已有输出拒绝且不删除", not result and #removed == 0)

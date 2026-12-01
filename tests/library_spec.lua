@@ -29,6 +29,46 @@ check("真实 WebDAV 书目与同名本机书/云端历史汇总", #catalog == 2
     and catalog[2].remote.path == "/dav/Root.epub" and catalog[2].file == "/reader/Root.epub"
     and #catalog[2].cloud_records == 1)
 
+local duplicate_remote = Library.catalog({}, {}, {}, function() return false end, function() return id end, {
+    { path = "/one/Same.epub", title = "Same.epub" }, { path = "/two/Same.epub", title = "Same.epub" },
+})
+check("不同远端路径同名书不能相互覆盖", #duplicate_remote == 2
+    and duplicate_remote[1].remote.path ~= duplicate_remote[2].remote.path)
+local renamed = Library.catalog({ { file = "/local/New.epub" } }, {}, {
+    { book_id = id, title = "Old.epub", record = {} },
+}, function() return true end, function() return id end, { { path = "/Old.epub", title = "Old.epub" } })
+local bound
+for _, book in ipairs(renamed) do if book.id == id then bound = book end end
+check("改名后仍按完整身份挂载云记录", bound and #bound.cloud_records == 1)
+local conflict = Library.catalog({ { file = "/local/Same.epub" } }, {}, {
+    { book_id = other_id, title = "Same.epub", record = {} },
+}, function() return true end, function() return id end, { { path = "/Same.epub", title = "Same.epub" } })
+check("同名不同身份不混合云记录", #conflict == 2)
+for _, book in ipairs(conflict) do
+    if book.id == id then check("本地身份冲突不挂云记录", #book.cloud_records == 0) end
+end
+local ambiguous = Library.catalog({}, {}, { { book_id = id, title = "Same.epub", record = {} } },
+    function() return false end, function() end, {
+        { path = "/one/Same.epub", title = "Same.epub" }, { path = "/two/Same.epub", title = "Same.epub" },
+    })
+check("同名远端歧义不强绑记录", #ambiguous == 3)
+local distinct_versions = Library.catalog({}, {}, {
+    { book_id = id, title = "Same.epub", record = {} },
+    { book_id = other_id, title = "Same.epub", record = {} },
+}, function() return false end, function() return nil end, {
+    { path = "/dav/Same.epub", title = "Same.epub" },
+})
+local separate_ids = #distinct_versions == 2
+for _, book in ipairs(distinct_versions) do
+    separate_ids = separate_ids and #book.cloud_records == 1
+        and (book.id or book.cloud_id) == book.cloud_records[1].book_id
+end
+check("同名云端书的不同完整身份各自归组", separate_ids)
+local identity_failure = Library.catalog({ { file = "/broken.epub" } }, {}, {}, function() return true end,
+    function() error("cannot identify") end)
+check("单个文件身份计算失败时仍显示在书库", #identity_failure == 1
+    and identity_failure[1].file == "/broken.epub" and identity_failure[1].id == nil)
+
 local old_webdav, old_network = package.loaded["inkbridge_webdav"], package.loaded["ui/network/manager"]
 local old_ui, old_home_sync = package.loaded["ui/uimanager"], package.loaded["inkbridge_home_sync"]
 local folder_map = {

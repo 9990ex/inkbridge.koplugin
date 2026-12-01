@@ -515,6 +515,8 @@ end
 print("== 覆盖前备份 ==")
 do
     local tmp = (os.getenv("TEMP") or "/tmp")
+    local original_date = os.date
+    os.date = function() return "20000101-000000" end
     local path, err = MS.backup_po({ path = tmp }, "book.epub.po", "OLD-LINE\n")
     check("备份成功", path ~= nil, err)
     if path then
@@ -522,10 +524,37 @@ do
         eq("备份内容与云端原值一致", f and f:read("*a"), "OLD-LINE\n")
         if f then f:close() end
         eq("备份文件名带原文件名", path:find("book.epub.po", 1, true) ~= nil, true)
+        local second_path = MS.backup_po({ path = tmp }, "book.epub.po", "SECOND-LINE\n")
+        check("同秒备份不覆盖已有快照", second_path and second_path ~= path)
+        local second = second_path and io.open(second_path, "rb")
+        eq("新备份内容独立保留", second and second:read("*a"), "SECOND-LINE\n")
+        if second then second:close() end
+        local old = io.open(path, "rb")
+        eq("旧备份仍是原始内容", old and old:read("*a"), "OLD-LINE\n")
+        if old then old:close() end
         os.remove(path)
+        if second_path then os.remove(second_path) end
     end
     eq("没有内容时不备份", MS.backup_po({ path = tmp }, "book.epub.po", ""), nil)
     eq("拿不到插件目录时报错", MS.backup_po({}, "book.epub.po", "X"), nil)
+
+    local FileIO = require("inkbridge_fileio")
+    local original_write = FileIO.write
+    FileIO.write = function() return false, "disk write failed" end
+    local failed_path, failed_err = MS.backup_po({ path = tmp }, "book.epub.po", "OLD-LINE\n")
+    eq("备份写入失败不能报告成功", failed_path, nil)
+    check("备份写入失败保留原因", type(failed_err) == "string"
+        and failed_err:find("disk write failed", 1, true) ~= nil)
+    local original_open, writes = io.open, 0
+    io.open = function() return nil, "permission denied", 13 end
+    FileIO.write = function() writes = writes + 1; return true end
+    local unreadable_path, unreadable_err = MS.backup_po({ path = tmp }, "book.epub.po", "OLD-LINE\n")
+    eq("已有备份无法检查时拒绝覆盖", unreadable_path, nil)
+    eq("已有备份无法检查时不执行写入", writes, 0)
+    check("已有备份检查失败保留原因", unreadable_err:find("permission denied", 1, true) ~= nil)
+    io.open = original_open
+    FileIO.write = original_write
+    os.date = original_date
 end
 
 -- ── 写入流程:_do_push ──────────────────────────────────────────────────────
@@ -580,6 +609,42 @@ do
     })
     check("传输失败要说清原因", shown[#shown] ~= nil
           and shown[#shown].text:find("连接超时", 1, true) ~= nil)
+
+    local job = { url = "https://dav/x.po", body = new_line, old_body = old_line,
+        filename = "book.epub.po", section = 1146, hash = 458 }
+    local original_backup = MS.backup_po
+    local requests = 0
+    MS.request = function() requests = requests + 1; return 201 end
+    for _, mode in ipairs({ "failure", "exception" }) do
+        MS.backup_po = function()
+            if mode == "exception" then error("backup failed") end
+            return nil, "disk full"
+        end
+        local ok, brief = MS._do_push({ path = tmp, server = {} }, job, { silent = true })
+        eq("EPUB备份失败不报告写入成功 " .. mode, ok, false)
+        check("EPUB备份失败保留说明 " .. mode, brief:find("备份失败", 1, true) ~= nil)
+    end
+    eq("EPUB备份失败或异常均不发PUT", requests, 0)
+    MS.backup_po = original_backup
+
+    job.old_body = nil
+    for _, mode in ipairs({ "put_exception", "get_exception", "bad_status" }) do
+        MS.request = function(_, url, method, body)
+            eq("EPUB只访问当前目标 " .. mode, url, job.url)
+            if method == "PUT" then
+                if mode == "put_exception" then error("request failed") end
+                return 201
+            end
+            if mode == "get_exception" then error("verify failed") end
+            return 500, "Server Error", new_line
+        end
+        shown = {}
+        eq("EPUB请求异常或错误回读不能报告成功 " .. mode,
+            MS._do_push({ path = tmp, server = {} }, job), false)
+        if mode == "put_exception" then
+            check("EPUB传输异常不谎报云端未改动", shown[#shown].text:find("确认状态", 1, true) ~= nil)
+        end
+    end
 end
 
 -- ── 顺手写回(上传进度时自动执行) ──────────────────────────────────────────

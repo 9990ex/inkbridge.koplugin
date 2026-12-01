@@ -333,19 +333,11 @@ function State.read_file(path)
     return State.decode(text)
 end
 
--- 原子写入 JSON：先写入 .tmp，再用 rename 替换目标文件。
--- 这样 KOReader 在断电或程序中断时，不容易留下半截 JSON。
+-- 编码完成后才创建临时文件；写入、关闭和替换均成功才报告保存成功。
 function State.write_file(path, entry)
     local parent = path:match("^(.*)[/\\][^/\\]+$")
     if parent then util.makePath(parent) end
-    local tmp = path .. ".tmp"
-    local f, err = io.open(tmp, "wb")
-    if not f then return false, err end
-    f:write(State.encode(entry))
-    f:close()
-    local ok, rename_err = os.rename(tmp, path)
-    if not ok then os.remove(tmp); return false, rename_err end
-    return true
+    return require("inkbridge_fileio").write(path, State.encode(entry))
 end
 
 -- 给位置记录补上书籍和设备身份。

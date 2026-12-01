@@ -79,7 +79,7 @@ function Installer.install(archive_path, plugin_dir, expected_digest, expected_v
             invalid = "ZIP 含有重复路径：" .. path
             break
         end
-        seen[path] = true
+        seen[path] = entry
         if path == "inkbridge.koplugin" or path == "inkbridge.koplugin/" then
             plugin_root = true
         elseif path:sub(1, #"inkbridge.koplugin/") == "inkbridge.koplugin/" then
@@ -115,24 +115,39 @@ function Installer.install(archive_path, plugin_dir, expected_digest, expected_v
         purge(stage)
         return false, "无法重新打开更新 ZIP：" .. tostring(arc.err or open_err)
     end
-    for entry in arc:iterate() do
-        if entry.path:sub(1, #"inkbridge.koplugin/") == "inkbridge.koplugin/" then
-            local suffix = entry.path:sub(#"inkbridge.koplugin/" + 1)
-            local destination = stage .. "/inkbridge.koplugin/" .. suffix
-            local parent = entry.mode == "directory" and destination or ffiUtil.dirname(destination)
-            ok, err = util.makePath(parent)
-            if not ok then break end
-            if entry.mode == "file" then
-                ok, err = arc:extractToPath(entry.path, destination)
-                if not ok then break end
+    local remaining = {}
+    for path, entry in pairs(seen) do remaining[path] = entry end
+    local extracted, extract_err = pcall(function()
+        for entry in arc:iterate() do
+            local path = entry.path
+            if not seen[path] then error("ZIP 二次读取时出现未校验条目：" .. tostring(path)) end
+            local expected = remaining[path]
+            if not expected or expected.mode ~= entry.mode or expected.size ~= entry.size then
+                error("ZIP 二次读取时条目信息变化或重复：" .. path)
+            end
+            remaining[path] = nil
+            if path == "inkbridge.koplugin" or path == "inkbridge.koplugin/" then
+                local made, make_err = util.makePath(stage .. "/inkbridge.koplugin")
+                if not made then error(make_err or "无法创建插件目录") end
+            elseif path:sub(1, #"inkbridge.koplugin/") == "inkbridge.koplugin/" then
+                local suffix = path:sub(#"inkbridge.koplugin/" + 1)
+                local destination = stage .. "/inkbridge.koplugin/" .. suffix
+                local parent = entry.mode == "directory" and destination or ffiUtil.dirname(destination)
+                local made, make_err = util.makePath(parent)
+                if not made then error(make_err or "无法创建解压目录") end
+                if entry.mode == "file" then
+                    local file_ok, file_err = arc:extractToPath(path, destination)
+                    if not file_ok then error(file_err or arc.err or "解压文件失败") end
+                end
             end
         end
-    end
-    if not ok then err = err or arc.err or "解压失败" end
+        if arc.err then error("读取 ZIP 内容失败：" .. tostring(arc.err)) end
+        for missing in pairs(remaining) do error("ZIP 二次读取缺少条目：" .. missing) end
+    end)
     arc:close()
-    if not ok then
+    if not extracted then
         purge(stage)
-        return false, "解压更新包失败：" .. tostring(err)
+        return false, "解压更新包失败：" .. tostring(extract_err)
     end
 
     local staged_plugin = stage .. "/inkbridge.koplugin"

@@ -117,6 +117,49 @@ local function provider_base(server)
     return copy
 end
 
+-- provider.run 可能把请求推迟到联网后。共享配置只在同步请求执行期间切换，
+-- 并用单次门闩防止网络层重复调度导致重复上传、下载、列举或删除。
+local function run_provider(provider, server, work, callback, show_unsupported)
+    local started, finished, dispatching = false, false, true
+    local deferred_result
+    local function pack(...)
+        return { n = select("#", ...), ... }
+    end
+    local function deliver(result)
+        if finished then return end
+        finished = true
+        callback(unpack(result, 1, result.n))
+    end
+    local function request()
+        if started or finished then return end
+        started = true
+
+        local old_base = provider.base
+        local data = show_unsupported and G_reader_settings and G_reader_settings.data
+        if type(data) ~= "table" then data = nil end
+        local old_unsupported = data and data.show_unsupported
+        local result = pack(pcall(function()
+            provider.base = provider_base(server)
+            if data then data.show_unsupported = true end
+            return work()
+        end))
+        provider.base = old_base
+        if data then data.show_unsupported = old_unsupported end
+
+        -- 同步 provider 的业务回调放到 run 返回之后，避免 run 的保护 pcall
+        -- 把调用方回调中的异常误判成 provider 调度异常并吞掉。
+        if dispatching then deferred_result = result else deliver(result) end
+    end
+
+    local dispatched, dispatch_err = pcall(provider.run, request)
+    dispatching = false
+    if deferred_result then
+        deliver(deferred_result)
+    elseif not dispatched and not started then
+        deliver(pack(false, tostring(dispatch_err)))
+    end
+end
+
 -- 远端路径来自 WebDAV 服务器返回的文件名，不可信任，必须拒绝：
 -- 反斜杠、控制字符（含 CR/LF/NUL/TAB）、".." 以及 "://"。
 --
@@ -327,40 +370,23 @@ function WebDAV.upload(plugin, staged_path, callback)
         callback(ok, err)
     end
 
-    local call_ok, call_err = pcall(function()
-        if manager and type(manager.uploadFile) == "function" then
+    if manager and type(manager.uploadFile) == "function" then
+        local call_ok, call_err = pcall(function()
             manager:uploadFile(server, staged_path,
                 function() finish(true) end,
                 function() finish(false, "WebDAV upload failed") end)
-            return
-        end
-
-        -- 兼容路径：base 由我们自己设置，因此也由我们恢复（与 download /
-        -- list_history 保持一致）；用副本而非设置表本身，理由见 provider_base。
-        local old_base = provider.base
-        provider.base = provider_base(server)
-        local finished = false
-        local function restore_and_finish(ok, err)
-            if finished then return end
-            finished = true
-            provider.base = old_base
-            finish(ok, err)
-        end
-        local function request()
-            local ok, code = pcall(provider.uploadFile, server.url, staged_path, nil)
-            if not ok then restore_and_finish(false, tostring(code)); return end
-            if type(code) == "number" and code >= 200 and code < 300 then
-                restore_and_finish(true)
-            else
-                restore_and_finish(false, "WebDAV upload failed: HTTP " .. tostring(code))
-            end
-        end
-        local dispatched, dispatch_err = pcall(provider.run, request)
-        if not dispatched then restore_and_finish(false, tostring(dispatch_err)) end
-    end)
-    if not call_ok then
-        finish(false, tostring(call_err))
+        end)
+        if not call_ok then finish(false, tostring(call_err)) end
+        return
     end
+
+    run_provider(provider, server, function()
+        return provider.uploadFile(server.url, staged_path, nil)
+    end, function(ok, code)
+        if not ok then finish(false, tostring(code))
+        elseif type(code) == "number" and code >= 200 and code < 300 then finish(true)
+        else finish(false, "WebDAV upload failed: HTTP " .. tostring(code)) end
+    end)
 end
 
 -- 只读下载远端记录。
@@ -392,41 +418,19 @@ function WebDAV.download(plugin, remote_path, callback)
     end
     -- 本地临时文件由插件决定（纯 ASCII 名，见 main.lua 的 _download_staging_path）
     local path = plugin:_download_staging_path()
-    local old_base = provider.base
-    -- WebDAV provider 的公开方法通过 base 读取地址、用户名和密码。
-    -- 临时使用已保存 server 的副本，完成后恢复原对象，避免影响云存储界面。
-    provider.base = provider_base(server)
-    local finished = false
-    local function finish(ok, remote, err, etag)
-        if finished then return end
-        finished = true
-        provider.base = old_base
+    os.remove(path)
+    run_provider(provider, server, function()
+        local code, etag = provider.downloadFile(remote_path, path)
+        if code == 404 then return true, nil, "missing" end
+        if code ~= 200 then return false, nil, "WebDAV download failed: HTTP " .. tostring(code) end
+        local remote, err = State.read_file(path)
+        if not remote then return false, nil, "remote_record_" .. tostring(err) end
+        return true, remote, nil, etag
+    end, function(safe, ok, remote, err, etag)
         os.remove(path)
+        if not safe then callback(false, nil, tostring(ok)); return end
         callback(ok, remote, err, etag)
-    end
-    local function request()
-        local ok, code_or_err = pcall(function()
-            local code, etag = provider.downloadFile(remote_path, path)
-            if code == 200 then
-                local State = require("inkbridge_state")
-                local remote, err = State.read_file(path)
-                if not remote then
-                    finish(false, nil, "remote_record_" .. tostring(err))
-                else
-                    finish(true, remote, nil, etag)
-                end
-            elseif code == 404 then
-                finish(true, nil, "missing")
-            else
-                finish(false, nil, "WebDAV download failed: HTTP " .. tostring(code))
-            end
-        end)
-        if not ok then finish(false, nil, tostring(code_or_err)) end
-    end
-    local dispatched, err = pcall(provider.run, request)
-    if not dispatched then
-        finish(false, nil, tostring(err))
-    end
+    end)
 end
 
 -- 列出当前书籍的历史记录。
@@ -447,25 +451,12 @@ function WebDAV.list_history(plugin, prefix, callback)
         callback(false, nil, "KOReader WebDAV provider is unavailable")
         return
     end
-    local old_base = provider.base
-    provider.base = provider_base(server)
-    local finished = false
-    local function finish(ok, entries, err)
-        if finished then return end
-        finished = true
-        provider.base = old_base
-        callback(ok, entries, err)
-    end
-    local function request()
-        local ok, result = pcall(function()
-            return provider.listFolder(server.url or "", true)
-        end)
-        if not ok then finish(false, nil, tostring(result)); return end
+    run_provider(provider, server, function()
+        local result = provider.listFolder(server.url or "", true)
         -- KOReader 的 listFolder 在网络、认证或 HTTP 错误时可能返回 nil。
         -- nil 不能等同于空列表，否则会误报“没有历史记录”，掩盖真正的同步失败。
         if type(result) ~= "table" then
-            finish(false, nil, "WebDAV list failed")
-            return
+            return false, nil, "WebDAV list failed"
         end
         local entries = {}
         for _, item in ipairs(result) do
@@ -481,10 +472,11 @@ function WebDAV.list_history(plugin, prefix, callback)
             if am == bm then return a.text > b.text end
             return am > bm
         end)
-        finish(true, entries, nil)
-    end
-    local dispatched, err = pcall(provider.run, request)
-    if not dispatched then finish(false, nil, tostring(err)) end
+        return true, entries
+    end, function(safe, ok, entries, err)
+        if not safe then callback(false, nil, tostring(ok)); return end
+        callback(ok, entries, err)
+    end)
 end
 
 -- 删除云端的**某一个**文件(目前只有"清理过期历史记录"用)。
@@ -542,31 +534,19 @@ function WebDAV.delete_file(plugin, url, callback, etag)
     local providers = manager and manager.providers
     local provider = providers and providers.webdav
     if not provider or type(provider.run) ~= "function"
-            or type(provider.deleteFile) ~= "function" then
+            or (etag == nil and type(provider.deleteFile) ~= "function") then
         callback(false, "KOReader WebDAV provider cannot delete files")
         return
     end
 
-    local old_base = provider.base
-    provider.base = provider_base(server)
-    local finished = false
-    local function finish(ok, err)
-        if finished then return end
-        finished = true
-        provider.base = old_base
-        callback(ok, err)
-    end
-
-    local function request()
-        local ok, result = pcall(function()
-            if etag ~= nil then return delete_if_match(server, url, etag) end
-            return provider.deleteFile(url)
-        end)
-        if not ok then finish(false, tostring(result)); return end
-        if result then finish(true, nil) else finish(false, "WebDAV delete failed") end
-    end
-    local dispatched, err = pcall(provider.run, request)
-    if not dispatched then finish(false, tostring(err)) end
+    run_provider(provider, server, function()
+        if etag ~= nil then return delete_if_match(server, url, etag) end
+        return provider.deleteFile(url)
+    end, function(ok, result)
+        if not ok then callback(false, tostring(result))
+        elseif result then callback(true, nil)
+        else callback(false, "WebDAV delete failed") end
+    end)
 end
 
 -- 列出一个**任意目录**(只读元数据,不下载内容),把文件项交给回调。
@@ -593,9 +573,6 @@ function WebDAV.list_folder(plugin, folder_path, callback, include_folders)
         return
     end
 
-    local old_base = provider.base
-    provider.base = provider_base(server)
-
     -- ★ 列目录期间**临时**让 provider 不要按扩展名过滤。
     --
     -- KOReader 的 WebDAV provider 在解析 PROPFIND 结果时是这么筛的:
@@ -605,51 +582,21 @@ function WebDAV.list_folder(plugin, folder_path, callback, include_folders)
     -- 表现是「静读天下：无数据」「目录里没有 .po 文件」,而文件明明躺在那里。
     -- 真机上就是这个原因,用户只好去全局打开 show_unsupported。
     --
-    -- 两个刻意的选择:
-    --   1. 只改**内存里**的那一份(G_reader_settings.data),不调 saveSetting ——
-    --      这是我们为了看一眼文件名做的临时动作,不该写进用户的设置文件;
-    --   2. 用完**原样放回**(哪怕原本是 nil),而且放在 pcall 之外 ——
-    --      provider 抛异常时也必须还原,否则就把全局偏好给改了。
-    -- 绝不调用 KOReader 的 toggleShowFilesMode:那个是**会持久化**的。
-    local data = G_reader_settings and G_reader_settings.data
-    local settings_table = (type(data) == "table") and data or nil
-    local had_unsupported
-    if settings_table then
-        had_unsupported = settings_table.show_unsupported
-        settings_table.show_unsupported = true
-    end
-
-    local finished = false
-    local function finish(ok, items, err)
-        if finished then return end
-        finished = true
-        provider.base = old_base
-        -- 还原必须在 finish 里,不能在 provider.run 返回之后(2026-10-08 自查):
-        -- 未联网时 provider.run 会把回调推迟到联网之后
-        -- (NetworkMgr:willRerunWhenConnected 返回 true 时 run 立即返回、不执行回调),
-        -- 若在 run 返回后还原,listFolder 真正执行时开关已经关回去了,.po 又被过滤。
-        -- 代价:用户取消联网提示时 finish 永远不跑,标志残留为 true —— 只影响
-        -- KOReader 自己的文件浏览显示(内存态、不写设置),下次列表时原样放回,可接受。
-        if settings_table then settings_table.show_unsupported = had_unsupported end
-        callback(ok, items, err)
-    end
-
-    local function request()
-        local ok, result = pcall(function()
-            return provider.listFolder(folder_path or "", true)
-        end)
-        if not ok then finish(false, nil, tostring(result)); return end
+    -- 只改内存里的 show_unsupported，不调用会持久化的 toggleShowFilesMode；
+    -- run_provider 仅在真正列目录的同步调用期间启用并按原值恢复。
+    run_provider(provider, server, function()
+        local result = provider.listFolder(folder_path or "", true)
         -- listFolder 在网络/认证/HTTP 出错时可能返回 nil，不能等同于空目录
-        if type(result) ~= "table" then finish(false, nil, "WebDAV list failed"); return end
+        if type(result) ~= "table" then return false, nil, "WebDAV list failed" end
         local out = {}
         for _, item in ipairs(result) do
             if item.is_file or (include_folders and item.is_folder) then out[#out + 1] = item end
         end
-        finish(true, out, nil)
-    end
-    local dispatched, err = pcall(provider.run, request)
-
-    if not dispatched then finish(false, nil, tostring(err)) end
+        return true, out
+    end, function(safe, ok, items, err)
+        if not safe then callback(false, nil, tostring(ok)); return end
+        callback(ok, items, err)
+    end, true)
 end
 
 -- 章节与长选段只从本机核验过的位置读取，不跳页、不修改云端记录。

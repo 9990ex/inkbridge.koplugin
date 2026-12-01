@@ -15,19 +15,46 @@ end
 local hash = string.rep("a", 64)
 local opened, renamed, purged = 0, 0, 0
 local entries = {}
+local extraction_mode, archive_closes = nil, 0
 local fake_archive = { Reader = {} }
 function fake_archive.Reader:new()
     return setmetatable({}, { __index = {
         open = function(self) self.err = nil; opened = opened + 1; return true end,
-        iterate = function()
+        iterate = function(self)
             local index = 0
             return function()
                 index = index + 1
+                if opened % 2 == 0 and index == 4 then
+                    if extraction_mode == "error" then self.err = "truncated archive"; return end
+                    if extraction_mode == "missing" then return end
+                    if extraction_mode == "exception" then error("iterate failed") end
+                    if extraction_mode == "extra" then
+                        return { path = "inkbridge.koplugin/unexpected.lua", mode = "file", size = 20 }
+                    end
+                    if extraction_mode == "extra_root" then
+                        return { path = "unexpected.txt", mode = "file", size = 20 }
+                    end
+                    if extraction_mode == "duplicate" then return entries[3] end
+                    if extraction_mode == "license_mode" then
+                        return { path = "LICENSE", mode = "directory", size = 0 }
+                    end
+                    if extraction_mode == "license_size" then
+                        return { path = "LICENSE", mode = "file", size = 99 }
+                    end
+                    if extraction_mode == "mode" or extraction_mode == "size" then
+                        return { path = entries[index].path,
+                            mode = extraction_mode == "mode" and "directory" or "file",
+                            size = extraction_mode == "size" and 0 or entries[index].size }
+                    end
+                end
                 return entries[index]
             end
         end,
-        extractToPath = function() return true end,
-        close = function() end,
+        extractToPath = function()
+            if extraction_mode == "extract" then return nil, "disk full" end
+            return true
+        end,
+        close = function() archive_closes = archive_closes + 1 end,
     } })
 end
 local deps = {
@@ -68,6 +95,7 @@ entries = {
     { path = "inkbridge.koplugin/", mode = "directory", size = 0 },
     { path = "inkbridge.koplugin/main.lua", mode = "file", size = 100 },
     { path = "inkbridge.koplugin/_meta.lua", mode = "file", size = 40 },
+    { path = "LICENSE", mode = "file", size = 10 },
 }
 deps.lfs.attributes = function(path)
     if path:match("/main.lua$") then return "file" end
@@ -89,6 +117,20 @@ ok, err = Installer.install("update.zip", "/plugins/inkbridge.koplugin", "sha256
     "0.3.21-alpha", deps)
 check("替换失败报告失败", not ok and err:find("已恢复旧版本", 1, true) ~= nil)
 check("替换失败后尝试恢复备份", renamed == 3)
+
+entries[#entries + 1] = { path = "inkbridge.koplugin/required.lua", mode = "file", size = 20 }
+for _, mode in ipairs({ "error", "missing", "extra", "extra_root", "duplicate", "mode", "size",
+    "license_mode", "license_size", "exception", "extract" }) do
+    opened, renamed = 0, 0
+    extraction_mode = mode
+    local old_purged, old_closes = purged, archive_closes
+    ok, err = Installer.install("update.zip", "/plugins/inkbridge.koplugin", "sha256:" .. hash,
+        "0.3.21-alpha", deps)
+    check("第二遍解压不完整拒绝安装 " .. mode, not ok)
+    check("第二遍解压失败不替换原插件 " .. mode, renamed == 0)
+    check("第二遍解压失败清理暂存目录 " .. mode, purged == old_purged + 1)
+    check("第二遍解压失败关闭归档 " .. mode, archive_closes == old_closes + 2)
+end
 
 print(string.format("\n合计：%d 通过，%d 失败", passed, failed))
 os.exit(failed == 0 and 0 or 1)

@@ -447,6 +447,22 @@ do
     local icon_after_repeat = icon_check and icon_check:read("*a")
     if icon_check then icon_check:close() end
     eq("重复安装不覆盖已有图标", icon_after_repeat, installed_icon)
+    local FileIO = require("inkbridge_fileio")
+    local original_write = FileIO.write
+    local stale = assert(io.open(icon_path, "wb")); stale:write("old icon"); stale:close()
+    local writes = 0
+    FileIO.write = function(path, data)
+        writes = writes + 1
+        check("图标更新委托共享完整写入模块", path:gsub("\\", "/"):sub(-20) == "inkbridge-bridge.png"
+            and data == installed_icon)
+        return false, "disk full"
+    end
+    check("图标更新失败不阻断启动", pcall(icon_plugin._install_menu_icon, icon_plugin))
+    eq("图标内容改变时执行安全写入", writes, 1)
+    local preserved = assert(io.open(icon_path, "rb"))
+    eq("图标更新失败保留旧文件", preserved:read("*a"), "old icon")
+    preserved:close()
+    FileIO.write = original_write
     os.remove(icon_path)
 end
 

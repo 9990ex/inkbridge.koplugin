@@ -312,7 +312,8 @@ function Library.catalog(hist, cached, remote, exists, identify, remote_books)
         if visited[file] then return end
         visited[file] = true
         if not exists(file) then return end
-        local id = identify(file)
+        local ok, id = pcall(identify, file)
+        if not ok then id = nil end
         local book = book_for(id, basename(file), file)
         book.file = book.file or file
         local_by_file[file] = book
@@ -324,7 +325,10 @@ function Library.catalog(hist, cached, remote, exists, identify, remote_books)
         local key = "remote:" .. remote_book.path
         local book
         for _, existing in ipairs(books) do
-            if title_key(existing.title) == title_key(remote_book.title) then book = existing; break end
+            if not existing.remote and title_key(existing.title) == title_key(remote_book.title) then
+                book = existing
+                break
+            end
         end
         book = book or book_for(nil, remote_book.title, key)
         book.remote = remote_book
@@ -347,13 +351,23 @@ function Library.catalog(hist, cached, remote, exists, identify, remote_books)
         end
     end
     for _, row in ipairs(remote) do
-        local key = title_key(row.title)
-        local matched
-        for _, book in ipairs(books) do
-            if title_key(book.title) == key and book.remote then matched = book; break end
+        local book = full_id(row.book_id) and by_id[row.book_id]
+        if not book then
+            local key, matched, ambiguous = title_key(row.title), nil, false
+            for _, candidate in ipairs(books) do
+                if candidate.remote and title_key(candidate.title) == key then
+                    if matched then ambiguous = true; break end
+                    matched = candidate
+                end
+            end
+            -- 书名只能在身份未知且匹配唯一时兜底，不能合并已知的不同版本。
+            if matched and not ambiguous and not full_id(matched.id) and not full_id(matched.cloud_id) then
+                book = matched
+            end
         end
-        local book = matched or book_for(row.book_id, row.title)
+        book = book or book_for(row.book_id, row.title)
         book.cloud_id = book.cloud_id or row.book_id
+        if full_id(row.book_id) then by_id[row.book_id] = book end
         book.cloud_records[#book.cloud_records + 1] = row
     end
     table.sort(books, function(a, b) return title_key(a.title) < title_key(b.title) end)

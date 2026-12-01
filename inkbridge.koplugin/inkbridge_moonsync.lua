@@ -996,11 +996,20 @@ function Moonsync.backup_po(plugin, filename, old_body)
         if ok_lfs and lfs then pcall(lfs.mkdir, dir) end
     end
 
-    local path = string.format("%s/%s.%s.bak", dir, filename, os.date("%Y%m%d-%H%M%S"))
-    local f = io.open(path, "wb")
-    if not f then return nil, "写不进备份文件" end
-    f:write(old_body)
-    f:close()
+    local stem = string.format("%s/%s.%s", dir, filename, os.date("%Y%m%d-%H%M%S"))
+    local path, suffix = stem .. ".bak", 1
+    while true do
+        local existing, check_err, code = io.open(path, "rb")
+        if not existing then
+            if code == 2 then break end -- 只有 ENOENT 能证明该名称尚未占用。
+            return nil, "无法检查已有备份：" .. tostring(check_err)
+        end
+        existing:close()
+        path = stem .. "-" .. suffix .. ".bak"
+        suffix = suffix + 1
+    end
+    local ok, err = require("inkbridge_fileio").write(path, old_body)
+    if not ok then return nil, "写入备份文件失败：" .. tostring(err) end
     return path
 end
 
@@ -1035,20 +1044,17 @@ function Moonsync._do_push(plugin, job, opts)
 
     local backup_path = nil
     if job.old_body then
-        if job.format == "txt" then
-            local ok, path = pcall(Moonsync.backup_po, plugin, job.filename, job.old_body)
-            if ok then backup_path = path end
-        else backup_path = Moonsync.backup_po(plugin, job.filename, job.old_body) end
+        local ok, path = pcall(Moonsync.backup_po, plugin, job.filename, job.old_body)
+        if ok then backup_path = path end
     end
-    if job.format == "txt" and not backup_path then
-        local brief = "TXT 未写入：原云端进度备份失败"
+    if (job.old_body or job.format == "txt") and not backup_path then
+        local brief = (job.format == "txt" and "TXT" or "静读天下") .. " 未写入：原云端进度备份失败"
         if not silent then show("墨桥：" .. brief .. "，云端未改动。") end
         return false, brief
     end
     local backup_tail = backup_path and ("\n备份：" .. backup_path) or ""
 
     local function request(method, body)
-        if job.format ~= "txt" then return Moonsync.request(server, job.url, method, body) end
         local ok, code, status, result, err = pcall(Moonsync.request, server, job.url, method, body)
         if not ok then return nil, nil, nil, "请求异常，请重新读取云端确认状态" end
         return code, status, result, err
@@ -1057,7 +1063,7 @@ function Moonsync._do_push(plugin, job, opts)
     if not code then
         local brief = "写入失败（静读天下：" .. tostring(err) .. "）"
         if not silent then
-            show("墨桥：" .. brief .. (job.format == "txt" and "\n请重新读取云端确认状态。" or "\n云端内容未被改动。") .. backup_tail)
+            show("墨桥：" .. brief .. "\n请重新读取云端确认状态。" .. backup_tail)
         end
         return false, brief
     end
@@ -1069,9 +1075,9 @@ function Moonsync._do_push(plugin, job, opts)
         return false, brief
     end
 
-    -- 只看回读的正文(第 1、2 个返回值是状态码与状态文本,这里用不上)
+    -- 回读必须 HTTP 200 且正文一致，不能把错误响应正文当成校验成功。
     local verify_code, _, body = request("GET")
-    if job.format == "txt" and verify_code ~= 200 then body = nil end
+    if verify_code ~= 200 then body = nil end
     if type(body) == "string" then body = body:gsub("[\r\n]+$", "") end
 
     local verified = (type(body) == "string" and body == job.body)

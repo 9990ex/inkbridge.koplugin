@@ -1,6 +1,8 @@
-# InkBridge+ / 墨桥+ 0.3.37-alpha
+# InkBridge+ / 墨桥+ 0.3.38-alpha
 
 新功能与操作截图：[0.3.30 图文指南](https://github.com/9990ex/inkbridge.koplugin/blob/v0.3.30-alpha/docs/v0.3.30-guide.md)。
+
+0.3.38-alpha：WebDAV 配置只在同步请求执行时临时切换，延后联网和重复调度不再串服务器或重复操作；有 ETag 时条件删除不再要求 provider 提供无条件删除接口。记录及进度快照共用完整写入与 Windows 替换回滚，更新器校验二次解压错误和缺失条目；书库同名归组按完整身份消歧，EPUB 长章节续篇保留标题。
 
 0.3.37-alpha：修复旧版 KOReader 的 WebDAV 兼容上传路径在 provider 异常时未恢复共享配置的问题；成功、失败和异常均只回调一次。
 0.3.36-alpha：修复关闭图像夜间反色的书籍在夜间冷启动时正文配色颠倒、重新应用才恢复的问题。关闭墨桥配色时保留原生样式返回值。

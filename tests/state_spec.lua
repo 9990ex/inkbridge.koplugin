@@ -315,6 +315,23 @@ do
     eq("pg -> page", rec and rec.page, 100)
 end
 
+do
+    local path = "state-write-spec.json"
+    local first_ok = State.write_file(path, REAL_ENTRY)
+    local file = io.open(path, "rb")
+    local first = file and file:read("*a")
+    if file then file:close() end
+    check("位置记录通过共享文件模块完整写入", first_ok and first == State.encode(REAL_ENTRY))
+
+    local replacement = { schema_version = 1, book_id = "replacement", percent = 0.25 }
+    local second_ok = State.write_file(path, replacement)
+    file = io.open(path, "rb")
+    local second = file and file:read("*a")
+    if file then file:close() end
+    check("位置记录可替换已有文件", second_ok and second == State.encode(replacement))
+    os.remove(path)
+end
+
 print(string.format("\n合计：%d 通过，%d 失败", passed, failed))
 if failed > 0 then os.exit(1) end
 print("全部通过。")

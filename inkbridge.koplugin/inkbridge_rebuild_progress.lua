@@ -25,10 +25,9 @@ function Progress.writer(path, clock)
         local now = clock()
         -- 阶段变化立即落盘，阶段内最多每秒一次；末项也要报告。
         if stage == last_stage and done ~= total and now - last_time < 1 then return end
-        local file = assert(io.open(path .. ".part", "wb"))
-        assert(file:write(string.format("%s %d %d", stage, done, total)))
-        assert(file:close())
-        assert(os.rename(path .. ".part", path))
+        local ok, err = require("inkbridge_fileio").write(path,
+            string.format("%s %d %d", stage, done, total), ".part")
+        assert(ok, err)
         last_stage, last_time = stage, now
     end
 end

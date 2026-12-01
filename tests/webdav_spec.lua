@@ -413,6 +413,71 @@ do
 end
 
 -- ============================================================================
+-- 所有 provider 操作均应在真正执行时切配置，重复/迟到调度不得再次发请求。
+for _, operation in ipairs({ "upload", "download", "list_history", "list_folder", "delete_file" }) do
+    local staged = "deferred-upload-spec"
+    local file = assert(io.open(staged, "wb")); file:write("{}"); file:close()
+    for _, failure in ipairs({ "none", "work", "dispatch" }) do
+        local plugin, provider = make_env({ listing = {} })
+        local original, pending, requests, callbacks = { tag = "browser" }, nil, 0, 0
+        local saw_server, saw_flag, result
+        provider.base = original
+        provider.run = function(cb)
+            pending = cb
+            if failure == "dispatch" then error("dispatch failed") end
+        end
+        local method = ({ upload = "uploadFile", download = "downloadFile", list_history = "listFolder",
+            list_folder = "listFolder", delete_file = "deleteFile" })[operation]
+        local work = provider[method]
+        provider[method] = function(...)
+            requests = requests + 1
+            saw_server = provider.base.address
+            saw_flag = G_reader_settings.data.show_unsupported
+            if failure == "work" then error("work failed") end
+            return work(...)
+        end
+        G_reader_settings.data.show_unsupported = nil
+        local target = operation == "upload" and staged or operation == "list_history" and PREFIX or "/books/one.txt"
+        WebDAV[operation](plugin, target, function(...)
+            callbacks = callbacks + 1; result = { ... }
+        end)
+        local label = operation .. " " .. failure
+        eq("等待联网不占用全局配置 " .. label, provider.base, original)
+        eq("等待联网不泄漏列表偏好 " .. label, G_reader_settings.data.show_unsupported, nil)
+        local browser = { tag = "new browser" }
+        provider.base = browser
+        local safe = pcall(pending)
+        check("延后异常不逃逸 " .. label, safe)
+        pending()
+        eq("调度完成后不重复执行 " .. label, requests, failure == "dispatch" and 0 or 1)
+        eq("结果只回调一次 " .. label, callbacks, 1)
+        eq("恢复实际执行前的配置 " .. label, provider.base, browser)
+        eq("恢复列表显示偏好 " .. label, G_reader_settings.data.show_unsupported, nil)
+        if failure ~= "dispatch" then
+            eq("实际请求使用自己的服务器 " .. label, saw_server, plugin.server.address)
+            if operation == "list_folder" then eq("仅实际列目录时显示所有文件", saw_flag, true) end
+        end
+        if failure ~= "none" then eq("异常报告失败 " .. label, result and result[1], false) end
+    end
+    os.remove(staged)
+end
+
+do
+    local a, provider = make_env({ listing = {} })
+    local b = { server = new_server(), ui = a.ui }
+    b.server.address = "https://second.example/dav"
+    local queue, addresses, original = {}, {}, { tag = "browser" }
+    provider.base = original
+    provider.run = function(fn) queue[#queue + 1] = fn end
+    provider.listFolder = function() addresses[#addresses + 1] = provider.base.address; return {} end
+    WebDAV.list_history(a, PREFIX, function() end)
+    WebDAV.list_history(b, PREFIX, function() end)
+    queue[1](); queue[2]()
+    eq("交错请求A不串用B服务器", addresses[1], a.server.address)
+    eq("交错请求B使用自己的服务器", addresses[2], b.server.address)
+    eq("交错结束恢复浏览器对象", provider.base, original)
+end
+
 print("== 5. _plan_jump（跳转方式分级）==")
 -- ============================================================================
 -- 背景：记录里的 percent 来自 ReaderFooter:getBookProgress() = pageno/pages，
@@ -482,7 +547,7 @@ do
         FILE_BLOCK_TIMEOUT = 1, FILE_TOTAL_TIMEOUT = 2,
         set_timeout = function() end, reset_timeout = function() end,
     }
-    local p, _, calls = make_env{ listing = {} }
+    local p, provider, calls = make_env{ listing = {} }
     p.server.address = "https://dav.example/base"
     local function conditional(etag)
         return invoke(function(cb) WebDAV.delete_file(p, "/books/one.txt", cb, etag) end)
@@ -499,6 +564,15 @@ do
     eq("弱 ETag 删除被拒绝", r[1], false)
     eq("弱 ETag 不发网络请求", request_count, before)
     eq("条件删除不使用无条件 provider 删除", calls.deleted, nil)
+    provider.deleteFile = nil
+    status = "204"
+    r = conditional('"version-2"')
+    eq("条件删除不依赖provider的无条件删除接口", r[1], true)
+    r = conditional(nil)
+    eq("无ETag仍要求旧版删除接口", r[1], false)
+    package.loaded["socket.http"].request = function() error("http failed") end
+    r = conditional('"version-2"')
+    eq("条件删除HTTP异常不能报成功", r[1], false)
     package.loaded["socket.http"], package.loaded["socketutil"] = old_http, old_socketutil
     util.urlEncode = old_encode
 end
@@ -1478,8 +1552,8 @@ do
     local r12 = {}
     WebDAV.list_folder(p12, "/x", function(...) r12 = { ... } end)
     eq("  推迟时回调还没执行", #r12, 0)
-    eq("  推迟期间开关仍然开着", G_reader_settings.data.show_unsupported, true)
-    check("  推迟期间 base 也还摆着", prov12.base ~= nil)
+    eq("  推迟期间开关保持原样", G_reader_settings.data.show_unsupported, nil)
+    eq("  推迟期间不占用 base", prov12.base, nil)
     deferred_cb()
     eq("  推迟执行时 listFolder 看到的开关是开的", deferred_flag, true)
     eq("  推迟执行也列得出文件", r12[1], true)

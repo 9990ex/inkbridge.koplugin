@@ -222,9 +222,8 @@ function InkBridge:_install_menu_icon()
             local current = installed and installed:read("*a")
             if installed then installed:close() end
             if current ~= data then
-                local output = assert(io.open(target, "wb"))
-                output:write(data)
-                output:close()
+                local installed, write_err = require("inkbridge_fileio").write(target, data)
+                assert(installed, write_err)
             end
         end
     end)
