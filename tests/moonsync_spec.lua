@@ -97,6 +97,9 @@ package.preload["inkbridge_webdav"] = function()
         cb(reply.ok, reply.items, reply.err)
     end }
 end
+package.preload["inkbridge_state"] = function()
+    return { book_id = function() return string.rep("a", 32) end }
+end
 
 local is_windows = package.config:sub(1, 1) == "\\"
 package.preload["ffi/util"] = function()
@@ -1136,6 +1139,7 @@ do
 
     check("导入流程不炸", ok, err)
     check("走到了跳转一步", got_remote ~= nil)
+    eq("跳转记录携带完整书籍身份", got_remote and got_remote.book_id, string.rep("a", 32))
     eq("带首行文字锚点", type(got_remote and got_remote.text_anchor), "string")
     eq("不把 Moon+ 章节映射成 KOReader fragment", got_remote and got_remote.fragment, nil)
     eq("启用全书唯一命中校验", got_remote and got_remote.require_unique_text, true)
@@ -1145,6 +1149,10 @@ do
         and got_remote.pos_percent == nil and got_remote.percent == nil)
     check("没被自动确认(菜单路径要弹确认框)",
         not (got_opts and got_opts.already_confirmed))
+
+    last_request = nil
+    MS.import_from_moon(plugin, { expected_book_id = string.rep("b", 32) })
+    eq("自动核对对话框属于旧书时不再请求或跳转", last_request, nil)
 end
 
 -- ── 兼容平台 + 手动选进度文件 ─────────────────────────────────────────────

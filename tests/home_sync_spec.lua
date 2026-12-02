@@ -5,7 +5,9 @@ local function check(label, ok)
     if ok then passed = passed + 1 else failed = failed + 1; print("FAIL " .. label) end
 end
 local values, queue, timers, online, calls, results
-local lists, payloads, moons, positions, identity, delete_count, delete_ok, deleted_paths
+local lists, payloads, moons, positions, identity, delete_count, delete_ok, deleted_paths, etags, delete_etags
+local BOOK_A_ID = string.rep("a", 32)
+local BOOK_OTHER_ID = string.rep("b", 32)
 G_reader_settings = {
     readSetting = function(_, k) return values[k] end,
     saveSetting = function(_, k, v) values[k] = v end,
@@ -20,10 +22,14 @@ package.preload["ui/network/manager"] = function() return { isConnected = functi
 package.preload.inkbridge_state = function() return { book_id = function(file)
     if identity == "throw" then error("bad file") end
     if identity == "missing" then return nil end
-    return file .. "-full-hash"
+    if identity == "invalid" then return "not-a-book-hash" end
+    return file == "book-a" and BOOK_A_ID or BOOK_OTHER_ID
 end } end
 local downloader
 package.preload.inkbridge_webdav = function() return {
+    strong_etag = function(value)
+        return type(value) == "string" and value:sub(1, 1) == '"' and value:sub(-1) == '"'
+    end,
     list_history = function(plugin, prefix, cb)
         calls.list = calls.list + 1
         calls.prefixes[#calls.prefixes + 1] = prefix
@@ -33,12 +39,13 @@ package.preload.inkbridge_webdav = function() return {
     download = function(plugin, path, cb)
         calls.download = calls.download + 1
         if downloader then return downloader(path, cb) end
-        cb(payloads[path] ~= false, payloads[path])
+        cb(payloads[path] ~= false, payloads[path], nil, etags[path] or '"version-1"')
     end,
-    delete_file = function(plugin, path, cb)
+    delete_file = function(plugin, path, cb, etag)
         delete_count = delete_count + 1
         deleted_paths[#deleted_paths + 1] = path
-        cb(delete_ok, delete_ok and nil or "server refused")
+        delete_etags[#delete_etags + 1] = etag
+        cb(delete_ok and etag == (etags[path] or '"version-1"'), "server refused or ETag changed")
     end,
     upload = function() error("首页绝不允许上传") end,
     confirm_jump = function() error("首页刷新绝不允许跳转") end,
@@ -62,7 +69,7 @@ local plugin, books
 local function reset()
     values, queue, timers, results = {}, {}, {}, {}
     online, lists, payloads, moons, positions, identity = true, {}, {}, nil, nil, nil
-    delete_count, delete_ok, deleted_paths = 0, true, {}
+    delete_count, delete_ok, deleted_paths, etags, delete_etags = 0, true, {}, {}, {}
     calls = { list = 0, download = 0, moon = 0, map = 0, prefixes = {} }
     downloader = nil
     plugin = { server = { type = "webdav" }, ui = { untouched = true } }
@@ -72,15 +79,15 @@ end
 local function refresh()
     Sync.refresh(plugin, books, function(ok, message) results[#results + 1] = { ok = ok, message = message } end)
 end
-local function drain()
+local function drain(limit)
     local n = 0
     while #queue > 0 do
-        n = n + 1; assert(n < 150, "刷新不能无限循环")
+        n = n + 1; assert(n < (limit or 150), "异步队列不能无限循环")
         table.remove(queue, 1)()
     end
 end
 local function record(text, id, time)
-    return { text_anchor = text, book_id = id or "book-a-full-hash", updated_at = time or 100, device_label = "Kindle" }
+    return { text_anchor = text, book_id = id or BOOK_A_ID, updated_at = time or 100, device_label = "Kindle" }
 end
 reset(); plugin.server = nil; refresh()
 check("无配置不联网", calls.list == 0 and #results == 1 and not results[1].ok)
@@ -99,7 +106,7 @@ check("空数据不伪造正文", #History.load().books == 0)
 
 reset(); lists = { { url = "same-prefix-wrong-book" },
     { url = "valid", text = "valid.InkBridge.txt" }, { url = "empty" } }
-payloads["same-prefix-wrong-book"] = record("异书正文", "book-a-other-full-hash")
+payloads["same-prefix-wrong-book"] = record("异书正文", BOOK_OTHER_ID)
 payloads.valid = record("真实云端墨桥正文")
 payloads.empty = record(nil)
 refresh(); drain()
@@ -108,7 +115,7 @@ check("完整书籍身份拒绝短哈希碰撞", #r == 1 and r[1].text == "真�
 check("保留远端设备来源", r[1].source == "墨桥 · Kindle")
 check("保留原时间而非下载时间", r[1].time == 100)
 check("原文件管理器未伪装打开文档", plugin.ui.document == nil and plugin.ui.untouched)
-check("通过短哈希筛选请求", calls.prefixes[1] == "book-a-f")
+check("通过短哈希筛选请求", calls.prefixes[1] == BOOK_A_ID:sub(1, 8))
 check("首页只读刷新绝不删除云端", delete_count == 0)
 
 reset(); lists = { { url = "dup1" }, { url = "dup2" } }
@@ -166,51 +173,167 @@ check("缺失provider回调可超时退出", not Sync.running and #results == 1 
 late(true, record("超时后的过期正文")); drain()
 check("超时后的迟到回调不写缓存", #History.load().books == 0 and #results == 1)
 
-reset(); History.add("book-a", record("保留原缓存"), "墨桥", 100, "book-a-full-hash")
+reset(); lists = { { url = "target-switch" } }
+downloader = function(_, cb)
+    plugin.server.address = "https://other.invalid"
+    cb(true, record("不应混入新目标的正文", BOOK_A_ID))
+end
+refresh(); drain()
+check("读取中WebDAV目标变化时不混入新目标记录", #History.load().books == 0
+    and #results == 1 and not results[1].ok and results[1].message:find("目标已变化", 1, true) ~= nil)
+
+reset(); History.add("book-a", record("保留原缓存"), "墨桥", 100, BOOK_A_ID)
 lists = { { url = "failure" } }; payloads.failure = false
 refresh(); drain()
 check("读取失败不清空既有缓存", History.load().books[1].records[1].text == "保留原缓存")
 
 reset()
 lists = { { url = "safe-url" }, { url = "second-safe-url" }, { url = "prefix-collision" } }
-payloads["safe-url"] = record("本书云端正文", "book-a-full-hash", 100)
-payloads["second-safe-url"] = record("本书另一条云端正文", "book-a-full-hash", 102)
-payloads["prefix-collision"] = record("异书云端正文", "book-a-other-full-hash", 101)
-History.add("book-a", record("本机缓存"), "墨桥", 200, "book-a-full-hash")
+payloads["safe-url"] = record("本书云端正文", BOOK_A_ID, 100)
+payloads["second-safe-url"] = record("本书另一条云端正文", BOOK_A_ID, 102)
+payloads["prefix-collision"] = record("异书云端正文", BOOK_OTHER_ID, 101)
+History.add("book-a", record("本机缓存"), "墨桥", 200, BOOK_A_ID)
 local delete_result
-Sync.delete_book_remote(plugin, { file = "book-a", book_id = "book-a-full-hash" },
+Sync.delete_book_remote(plugin, { file = "book-a", book_id = BOOK_A_ID },
     function(ok, message) delete_result = { ok, message } end)
+drain()
 check("仅删除完整书籍身份匹配的云端文件", delete_result and delete_result[1]
     and delete_count == 2 and deleted_paths[1] == "safe-url" and deleted_paths[2] == "second-safe-url")
+check("整书删除每条都携带预检强ETag", delete_etags[1] == '"version-1"' and delete_etags[2] == '"version-1"')
 check("云端批量删除保留本地缓存", #History.load().books == 1
     and History.load().books[1].records[1].text == "本机缓存")
 
 reset()
 lists = { { url = "wrong-book" } }
-payloads["wrong-book"] = record("云端正文", "book-a-full-hash", 100)
+payloads["wrong-book"] = record("云端正文", BOOK_A_ID, 100)
 delete_result = nil
 Sync.delete_book_remote(plugin, { file = "book-a", book_id = "stale-book-id" },
     function(ok, message) delete_result = { ok, message } end)
+drain()
 check("本机书籍身份变化时拒绝整批云端删除", delete_result and not delete_result[1] and delete_count == 0)
+
+reset(); identity = "invalid"
+delete_result = nil
+Sync.delete_book_remote(plugin, { file = "book-a", book_id = BOOK_A_ID },
+    function(ok, message) delete_result = { ok, message } end)
+check("无效格式的完整身份在列云端前拒绝删除", delete_result and not delete_result[1]
+    and calls.list == 0 and delete_count == 0)
 
 reset()
 lists = { { url = "valid-first" }, { url = "broken-second" } }
-payloads["valid-first"] = record("本书云端正文", "book-a-full-hash", 100)
+payloads["valid-first"] = record("本书云端正文", BOOK_A_ID, 100)
 payloads["broken-second"] = false
 delete_result = nil
-Sync.delete_book_remote(plugin, { file = "book-a", book_id = "book-a-full-hash" },
+Sync.delete_book_remote(plugin, { file = "book-a", book_id = BOOK_A_ID },
     function(ok, message) delete_result = { ok, message } end)
+drain()
 check("云端预检未全部完成时拒绝任何删除", delete_result and not delete_result[1] and delete_count == 0)
 
 reset()
 lists = { { url = "refused" } }
-payloads.refused = record("服务器拒绝的正文", "book-a-full-hash", 100)
-History.add("book-a", record("本机缓存保留"), "墨桥", 100, "book-a-full-hash")
+payloads.refused = record("服务器拒绝的正文", BOOK_A_ID, 100)
+History.add("book-a", record("本机缓存保留"), "墨桥", 100, BOOK_A_ID)
 delete_ok = false
 delete_result = nil
-Sync.delete_book_remote(plugin, { file = "book-a", book_id = "book-a-full-hash" },
+Sync.delete_book_remote(plugin, { file = "book-a", book_id = BOOK_A_ID },
     function(ok, message) delete_result = { ok, message } end)
+drain()
 check("服务器拒绝时本机缓存保留", delete_result and not delete_result[1]
     and delete_count == 1 and History.load().books[1].records[1].text == "本机缓存保留")
+
+reset()
+lists = { { url = "weak-etag" } }
+payloads["weak-etag"] = record("需保留的云端正文", BOOK_A_ID, 100)
+etags["weak-etag"] = 'W/"weak"'
+delete_result = nil
+Sync.delete_book_remote(plugin, { file = "book-a", book_id = BOOK_A_ID },
+    function(ok, message) delete_result = { ok, message } end)
+drain()
+check("没有强ETag时整批云端删除中止", delete_result and not delete_result[1] and delete_count == 0)
+
+reset(); lists = { { url = "timeout-before-verify" } }
+payloads[lists[1].url] = record("超时后不可再预检")
+delete_result = nil
+Sync.delete_book_remote(plugin, { file = "book-a", book_id = BOOK_A_ID },
+    function(ok, message) delete_result = { ok, message } end)
+next(timers)(); drain()
+check("超时后已排队的预检不再发下载", delete_result and not delete_result[1]
+    and calls.download == 0 and delete_count == 0 and not Sync.deleting)
+
+reset(); lists = { { url = "timeout-before-delete" } }
+payloads[lists[1].url] = record("预检完成但删除前已超时")
+delete_result = nil
+Sync.delete_book_remote(plugin, { file = "book-a", book_id = BOOK_A_ID },
+    function(ok, message) delete_result = { ok, message } end)
+table.remove(queue, 1)(); table.remove(queue, 1)()
+next(timers)(); drain()
+check("超时后已排队的删除不再发请求", delete_result and not delete_result[1]
+    and calls.download == 1 and delete_count == 0 and not Sync.deleting)
+
+reset()
+lists = { { url = "short-hash-collision" } }
+payloads["short-hash-collision"] = record("异书正文", BOOK_OTHER_ID)
+delete_result = nil
+Sync.delete_book_remote(plugin, { file = "book-a", book_id = BOOK_A_ID },
+    function(ok, message) delete_result = { ok, message } end)
+drain()
+check("短哈希碰撞的异书记录不会删除", delete_result and delete_result[1]
+    and delete_count == 0)
+
+reset()
+lists = { { url = "target-change" } }
+downloader = function(path, cb)
+    plugin.server.address = "https://other.invalid"
+    cb(true, record("原目标上的正文", BOOK_A_ID, 100), nil, '"version-1"')
+end
+delete_result = nil
+Sync.delete_book_remote(plugin, { file = "book-a", book_id = BOOK_A_ID },
+    function(ok, message) delete_result = { ok, message } end)
+drain()
+check("删除过程同步目标变化时停止后续请求", delete_result and not delete_result[1]
+    and delete_count == 0 and delete_result[2]:find("目标已变化", 1, true) ~= nil)
+
+reset()
+for i = 1, 320 do
+    local url = "many-records-" .. i
+    lists[i] = { url = url }
+    payloads[url] = record("记录" .. i, BOOK_A_ID, i)
+end
+delete_result = nil
+Sync.delete_book_remote(plugin, { file = "book-a", book_id = BOOK_A_ID },
+    function(ok, message) delete_result = { ok, message } end)
+drain(2000)
+check("大量历史逐条让出UI队列且删除完成", delete_result and delete_result[1]
+    and delete_count == 320 and #queue == 0)
+
+local webdav = require("inkbridge_webdav")
+local original_list, original_download, original_delete =
+    webdav.list_history, webdav.download, webdav.delete_file
+reset()
+webdav.list_history = function() error("list provider exception") end
+delete_result = nil
+Sync.delete_book_remote(plugin, { file = "book-a", book_id = BOOK_A_ID },
+    function(ok, message) delete_result = { ok, message } end)
+check("列目录派发异常安全结束并释放锁", delete_result and not delete_result[1] and not Sync.deleting)
+
+reset(); lists = { { url = "download-throws" } }
+webdav.download = function() error("download provider exception") end
+delete_result = nil
+Sync.delete_book_remote(plugin, { file = "book-a", book_id = BOOK_A_ID },
+    function(ok, message) delete_result = { ok, message } end)
+drain()
+check("预检派发异常不删除并释放锁", delete_result and not delete_result[1]
+    and delete_count == 0 and not Sync.deleting)
+
+reset(); lists = { { url = "delete-throws" } }
+webdav.delete_file = function() error("delete provider exception") end
+delete_result = nil
+Sync.delete_book_remote(plugin, { file = "book-a", book_id = BOOK_A_ID },
+    function(ok, message) delete_result = { ok, message } end)
+drain()
+check("删除派发异常停止批次并释放锁", delete_result and not delete_result[1]
+    and delete_count == 0 and not Sync.deleting)
+webdav.list_history, webdav.download, webdav.delete_file =
+    original_list, original_download, original_delete
 print(string.format("合计：%d 通过，%d 失败", passed, failed))
 os.exit(failed == 0 and 0 or 1)

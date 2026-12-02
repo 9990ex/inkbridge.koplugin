@@ -140,6 +140,16 @@ do
     package.loaded["inkbridge_webdav"].list_folder = function(_, _, cb) count = count + 1; cb(true, {}) end
     Library.scan({ server = base, sync_server = equal }, function() end)
     check("完全相同的服务器账号目录只扫描一次", count == 1)
+
+    local changed = { type = "webdav", address = "https://library.invalid", url = "/books" }
+    local result
+    package.loaded["inkbridge_webdav"].list_folder = function(_, _, cb)
+        changed.address = "https://different.invalid"
+        cb(true, {})
+    end
+    Library.scan({ server = changed }, function(ok, message) result = { ok, message } end)
+    check("扫描途中原地修改WebDAV目标时明确终止并释放锁", result and not result[1]
+        and result[2]:find("目标已变化", 1, true) ~= nil and not Library.busy)
 end
 package.loaded["inkbridge_webdav"], package.loaded["ui/network/manager"] = old_webdav, old_network
 package.loaded["ui/uimanager"], package.loaded["inkbridge_home_sync"] = old_ui, old_home_sync

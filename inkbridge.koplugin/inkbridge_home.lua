@@ -281,6 +281,7 @@ function Home.show(plugin, view, history_page, library_data)
                     return
                 end
                 require("inkbridge_webdav").confirm_jump({ ui = reader }, {
+                    book_id = id,
                     text_anchor = record.text, require_unique_text = true,
                     character_percent = record.percent,
                     device_label = record.source,

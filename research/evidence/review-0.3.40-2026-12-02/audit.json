@@ -1,0 +1,132 @@
+{
+  "checks": [
+    "真实TXT可采集完整身份和xpointer",
+    "真实跳转确认框可见",
+    "身份相符确认后真实位置改变",
+    "真实provider强ETag整书删除完成",
+    "真实弱ETag整批拒绝删除",
+    "真实HTTP412删除失败并释放锁",
+    "真实自动清理五条只删除两条",
+    "真实关书后document已释放",
+    "真实关书后旧确认回调安全返回"
+  ],
+  "safe": "已删除 1 条云端记录；本地历史和缓存保留。",
+  "weak": "服务器未提供强 ETag，无法安全删除；未执行删除。",
+  "version": "0.3.40-alpha",
+  "race": "云端删除失败；本地状态保留。",
+  "http": [
+    {
+      "method": "PROPFIND",
+      "path": "/safe/",
+      "code": 207,
+      "if_match": null
+    },
+    {
+      "method": "GET",
+      "path": "/safe/Collision-1202-120059-Lab.a81254c1.InkBridge.txt",
+      "code": 200,
+      "if_match": null
+    },
+    {
+      "method": "GET",
+      "path": "/safe/Lab-1202-120000-Lab.a81254c1.InkBridge.txt",
+      "code": 200,
+      "if_match": null
+    },
+    {
+      "method": "DELETE",
+      "path": "/safe/Lab-1202-120000-Lab.a81254c1.InkBridge.txt",
+      "code": 204,
+      "if_match": "\"c19d14fc7458c7fd23388c4bf55853d4aeb3db95912a9572277ef8457793bbcd\""
+    },
+    {
+      "method": "PROPFIND",
+      "path": "/weak/",
+      "code": 207,
+      "if_match": null
+    },
+    {
+      "method": "GET",
+      "path": "/weak/Lab-1202-120000-Lab.a81254c1.InkBridge.txt",
+      "code": 200,
+      "if_match": null
+    },
+    {
+      "method": "PROPFIND",
+      "path": "/race/",
+      "code": 207,
+      "if_match": null
+    },
+    {
+      "method": "GET",
+      "path": "/race/Lab-1202-120000-Lab.a81254c1.InkBridge.txt",
+      "code": 200,
+      "if_match": null
+    },
+    {
+      "method": "DELETE",
+      "path": "/race/Lab-1202-120000-Lab.a81254c1.InkBridge.txt",
+      "code": 412,
+      "if_match": "\"c19d14fc7458c7fd23388c4bf55853d4aeb3db95912a9572277ef8457793bbcd\""
+    },
+    {
+      "method": "PROPFIND",
+      "path": "/prune/",
+      "code": 207,
+      "if_match": null
+    },
+    {
+      "method": "GET",
+      "path": "/prune/Lab-1202-120004-Lab.a81254c1.InkBridge.txt",
+      "code": 200,
+      "if_match": null
+    },
+    {
+      "method": "GET",
+      "path": "/prune/Lab-1202-120003-Lab.a81254c1.InkBridge.txt",
+      "code": 200,
+      "if_match": null
+    },
+    {
+      "method": "GET",
+      "path": "/prune/Lab-1202-120002-Lab.a81254c1.InkBridge.txt",
+      "code": 200,
+      "if_match": null
+    },
+    {
+      "method": "GET",
+      "path": "/prune/Lab-1202-120001-Lab.a81254c1.InkBridge.txt",
+      "code": 200,
+      "if_match": null
+    },
+    {
+      "method": "GET",
+      "path": "/prune/Lab-1202-120000-Lab.a81254c1.InkBridge.txt",
+      "code": 200,
+      "if_match": null
+    },
+    {
+      "method": "DELETE",
+      "path": "/prune/Lab-1202-120001-Lab.a81254c1.InkBridge.txt",
+      "code": 204,
+      "if_match": "\"22843dddab52657cea05690beecbc80c39a8eb100bbb42247d97ac68707e6e7e\""
+    },
+    {
+      "method": "DELETE",
+      "path": "/prune/Lab-1202-120000-Lab.a81254c1.InkBridge.txt",
+      "code": 204,
+      "if_match": "\"c19d14fc7458c7fd23388c4bf55853d4aeb3db95912a9572277ef8457793bbcd\""
+    }
+  ],
+  "remaining": [
+    "/prune/Lab-1202-120002-Lab.a81254c1.InkBridge.txt",
+    "/prune/Lab-1202-120003-Lab.a81254c1.InkBridge.txt",
+    "/prune/Lab-1202-120004-Lab.a81254c1.InkBridge.txt",
+    "/race/Lab-1202-120000-Lab.a81254c1.InkBridge.txt",
+    "/safe/Collision-1202-120059-Lab.a81254c1.InkBridge.txt",
+    "/weak/Lab-1202-120000-Lab.a81254c1.InkBridge.txt"
+  ],
+  "original_profile_unchanged": true,
+  "original_profile_file_count": 29,
+  "runtime_exit_code": 0
+}

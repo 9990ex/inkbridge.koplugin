@@ -401,8 +401,21 @@ end
 local function start(plugin, done, work)
     local Network = require("ui/network/manager")
     local UI = require("ui/uimanager")
-    local source = plugin.server
-    if not source or source.type ~= "webdav" then done(false, "尚未配置 WebDAV 书库目录。") return end
+    local original_source = plugin.server
+    if not original_source or original_source.type ~= "webdav" then done(false, "尚未配置 WebDAV 书库目录。") return end
+    local source = {}
+    for key, value in pairs(original_source) do source[key] = value end
+    local function source_unchanged()
+        local current = plugin.server
+        if type(current) ~= "table" then return false end
+        for key, value in pairs(source) do
+            if current[key] ~= value then return false end
+        end
+        for key in pairs(current) do
+            if source[key] == nil then return false end
+        end
+        return true
+    end
     if Library.busy or require("inkbridge_home_sync").running then done(false, "墨桥正在读取同步记录。") return end
     if not Network:isConnected() then done(false, "当前离线。") return end
     local client = Library.client(plugin, source)
@@ -416,7 +429,7 @@ local function start(plugin, done, work)
     local function defer(fn)
         UI:nextTick(function()
             if not active then return end
-            if plugin.server ~= source or not Network:isConnected() then
+            if not source_unchanged() or not Network:isConnected() then
                 finish(false, "网络或同步目录已变化，请重试。")
             else
                 local ok = xpcall(fn, function(message)
@@ -432,7 +445,15 @@ local function start(plugin, done, work)
     timeout = function() finish(false, "WebDAV 操作超时，请刷新核对。") end
     Library.busy = true
     UI:scheduleIn(90, timeout)
-    defer(function() work(client, finish, defer, function() return active and plugin.server == source end) end)
+    local function current()
+        if not active then return false end
+        if not source_unchanged() then
+            finish(false, "WebDAV 目标已变化，请重新扫描。")
+            return false
+        end
+        return true
+    end
+    defer(function() work(client, finish, defer, current) end)
 end
 
 function Library.scan(plugin, done)

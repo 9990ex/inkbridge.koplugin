@@ -1166,6 +1166,28 @@ end
 function WebDAV.confirm_jump(plugin, remote, opts)
     local ui = plugin.ui
     if not ui or not ui.document then return end
+    local document, file = ui.document, ui.document.file
+    -- 弹框不是执行边界：关闭/切书后的迟到按钮回调也必须拒绝。
+    local function current_book()
+        if plugin.ui ~= ui or ui.document ~= document or document.file ~= file then
+            show("墨桥：当前书籍已关闭或变化，已取消旧的位置操作。")
+            return false
+        end
+        if type(remote) == "table" and remote.book_id ~= nil then
+            local ok_id, current_id = pcall(State.book_id, file, ui)
+            local valid_remote_id = type(remote.book_id) == "string" and #remote.book_id == 32
+                and not remote.book_id:find("[^%x]")
+            local valid_current_id = type(current_id) == "string" and #current_id == 32
+                and not current_id:find("[^%x]")
+            if type(file) ~= "string" or not ok_id or not valid_remote_id
+                    or not valid_current_id or current_id ~= remote.book_id then
+                show("墨桥：当前打开的书籍与远端记录身份不一致，已停止跳转。")
+                return false
+            end
+        end
+        return true
+    end
+    if not current_book() then return end
 
     -- 缓存的是「读取到的远端位置」，不是声称已经采用；取消也可留作接缝比对。
     if not (opts and opts.home_replay) then
@@ -1186,6 +1208,7 @@ function WebDAV.confirm_jump(plugin, remote, opts)
 
     -- 调用方已经问过用户了(例如"打开书时自动核对"):直接跳,不再问第二遍。
     if opts and opts.already_confirmed then
+        if not current_book() then return end
         WebDAV._do_jump(ui, plan)
         -- 分页模式下首行对不齐是这个模式的固有粒度(见上面「首行对齐」一节),
         -- 但**不能静默**:知道对不齐就一定要说;行号算不出来时也照样说一句。
@@ -1211,11 +1234,13 @@ function WebDAV.confirm_jump(plugin, remote, opts)
             buttons = {
                 {{ text = "跳转到远端", icon = "move.down", callback = function()
                     UIManager:close(dialog)
+                    if not current_book() then return end
                     WebDAV._do_jump(ui, plan)
                     show_jump_feedback(plan)
                 end }},
                 {{ text = "上传本机", icon = "move.up", callback = function()
                     UIManager:close(dialog)
+                    if not current_book() then return end
                     opts.on_upload()
                 end }},
                 {{ text = "取消", callback = function() UIManager:close(dialog) end }},
@@ -1291,6 +1316,7 @@ function WebDAV.confirm_jump(plugin, remote, opts)
         ok_text = "跳转",
         cancel_text = "留在原处",
         ok_callback = function()
+            if not current_book() then return end
             WebDAV._do_jump(ui, plan)
         end,
     })

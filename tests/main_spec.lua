@@ -556,34 +556,44 @@ print("== 7. 云端历史记录的保留策略（每台设备每本书留 3 条�
 -- 这是本项目里**唯一会删用户云端数据**的代码,每一条安全线都要有测试。
 -- 删除不可逆 —— 出错的代价不是"多一个文件",而是"另一台设备的记录没了"。
 do
+    local original_list_history, original_download, original_delete =
+        WebDAV.list_history, WebDAV.download, WebDAV.delete_file
     -- 真名格式:<书名>-MMDD-HHMMSS-<设备名>.<短哈希>.InkBridge.txt
     -- idx 让每条的 HMMSS 与 url 都唯一(否则 fixture 自己就会撞成一条)。
+    local book_id = "deadbeefcafe1234deadbeefcafe1234"
+    local collision_id = "deadbeef000000000000000000000000"
     local function record(device, time, idx)
         local name = "死人经-1006-" .. string.format("%06d", idx)
             .. "-" .. device .. ".deadbeef.InkBridge.txt"
         return { is_file = true, text = name, url = "/books/" .. name,
-                 modification = time }
+                 modification = time, etag = '"version-' .. tostring(idx) .. '"',
+                 remote = { book_id = book_id, device_label = device } }
     end
 
     local function prune_plugin(items, delete_ok)
-        local deleted = {}
-        local provider = {
-            run = function(cb) cb() end,
-            listFolder = function() return items end,
-            deleteFile = function(url)
-                deleted[#deleted + 1] = url     -- 先记下"确实调用过",再模拟失败
-                if delete_ok == "throw" then error("boom") end
-                if delete_ok == false then return nil end
-                return true
-            end,
-        }
-        local p = new_plugin{ ui = { cloudstorage = { providers = { webdav = provider } } } }
-        return p, deleted
+        local deleted, downloaded, payloads = {}, {}, {}
+        for _, item in ipairs(items or {}) do payloads[item.url] = item end
+        WebDAV.list_history = function(_, prefix, cb)
+            eq("清理仍按短哈希列候选", prefix, "deadbeef")
+            cb(items ~= nil, items)
+        end
+        WebDAV.download = function(_, url, cb)
+            downloaded[#downloaded + 1] = url
+            local item = payloads[url]
+            cb(item ~= nil, item and item.remote, nil, item and item.etag)
+        end
+        WebDAV.delete_file = function(_, url, cb, etag)
+            deleted[#deleted + 1] = { url = url, etag = etag }
+            if delete_ok == "throw" then error("boom") end
+            cb(delete_ok ~= false and type(etag) == "string" and etag:sub(1, 1) == '"')
+        end
+        local p = new_plugin()
+        return p, deleted, downloaded
     end
 
     local function run_prune(p, keep_name)
         local got
-        p:_prune_history("deadbeef", keep_name, function(n) got = n end)
+        p:_prune_history(book_id, keep_name, function(n) got = n end)
         return got
     end
 
@@ -599,7 +609,17 @@ do
     for i = 1, 4 do items[i] = record("汉王C7T", 1000 + i, i) end
     p, del = prune_plugin(items)
     eq("4 条:删 1 条", run_prune(p, "没有这条"), 1)
-    eq("  最旧的那条被删", del[1], record("汉王C7T", 1001, 1).url)
+    eq("  最旧的那条被删", del[1] and del[1].url, record("汉王C7T", 1001, 1).url)
+    eq("  删除携带已核对的强ETag", del[1] and del[1].etag, '"version-1"')
+
+    items = {}
+    for i = 1, 3 do items[i] = record("汉王C7T", 1000 + i, i) end
+    local collision = record("汉王C7T", 1, 99)
+    collision.remote.book_id = collision_id
+    items[4] = collision
+    p, del = prune_plugin(items)
+    eq("完整ID不同的短哈希碰撞项不触发清理", run_prune(p, "没有这条"), 0)
+    eq("短哈希碰撞文件不删除", #del, 0)
 
     -- ③ 每台设备**各算各的** —— 这是"每设备 3 条"的关键
     items = {}
@@ -607,10 +627,10 @@ do
     for i = 1, 3  do items[#items + 1] = record("Kindle", 3000 + i, 100 + i) end  -- 3 条
     p, del = prune_plugin(items)
     eq("两台设备:只删超限的那台", run_prune(p, "没有这条"), 1)
-    eq("  删的是汉王最旧那条", del[1], record("汉王C7T", 2001, 1).url)
+    eq("  删的是汉王最旧那条", del[1] and del[1].url, record("汉王C7T", 2001, 1).url)
     check("  没碰 Kindle 的任何一条",
-          del[1] ~= record("Kindle", 3001, 101).url
-          and del[1] ~= record("Kindle", 3002, 102).url)
+          del[1].url ~= record("Kindle", 3001, 101).url
+          and del[1].url ~= record("Kindle", 3002, 102).url)
 
     -- ④ ★ 刚上传的那一条**永不删**,哪怕服务器把它的时间戳给成 0(排到最后)
     items = {}
@@ -618,9 +638,9 @@ do
     local keep_name = record("汉王C7T", 1001, 1).text      -- 最旧的那条,就是"刚传的"
     p, del = prune_plugin(items)
     eq("刚上传的那条占一个名额", run_prune(p, keep_name), 2)
-    check("  被删的不是它", del[1] ~= record("汉王C7T", 1001, 1).url, del[1])
-    check("  第二旧的被删", del[1] == record("汉王C7T", 1002, 2).url
-        or del[2] == record("汉王C7T", 1002, 2).url)
+    check("  被删的不是它", del[1].url ~= record("汉王C7T", 1001, 1).url, del[1].url)
+    check("  第二旧的被删", del[1].url == record("汉王C7T", 1002, 2).url
+        or del[2].url == record("汉王C7T", 1002, 2).url)
 
     -- ⑤ 认不出设备名的记录(旧格式)一律不碰
     items = {}
@@ -632,7 +652,25 @@ do
     eq("旧格式记录不参与计数", run_prune(p, "没有这条"), 1)
     eq("  只删了一条", #del, 1)
     check("  旧格式那条没被删",
-          del[1] ~= "/books/InkBridge-deadbeef-1700000000.json", del[1])
+          del[1].url ~= "/books/InkBridge-deadbeef-1700000000.json", del[1].url)
+
+    items = {}
+    for i = 1, 3 do items[i] = record("汉王C7T", 1000 + i, i) end
+    items[4] = record("汉王C7T", 1, 4)
+    items[4].etag = 'W/"weak"'
+    items[5] = record("汉王C7T", 0, 5)
+    items[6] = record("汉王C7T", -1, 6)
+    p, del = prune_plugin(items)
+    eq("弱ETag导致整轮自动清理中止", run_prune(p, "没有这条"), 0)
+    eq("强ETag候选也不在预检不完整时删除", #del, 0)
+
+    items = {}
+    for i = 1, 5 do items[i] = record("汉王C7T", 1000 + i, i) end
+    items[6] = record("汉王C7T", 0, 6)
+    items[6].remote = nil
+    p, del = prune_plugin(items)
+    eq("未能读取候选记录时整轮自动清理中止", run_prune(p, "没有这条"), 0)
+    eq("未完成身份预检时不发删除请求", #del, 0)
 
     -- ⑥ 列目录失败:什么都不删(保留总比删错好)
     p, del = prune_plugin(nil)
@@ -640,6 +678,8 @@ do
     eq("  一条都没发出去", #del, 0)
 
     -- ⑦ 服务器拒绝删除:计数不涨,也不抛
+    items = {}
+    for i = 1, 4 do items[i] = record("汉王C7T", 1000 + i, i) end
     p, del = prune_plugin(items, false)
     eq("服务器拒绝:计数为 0", run_prune(p, "没有这条"), 0)
     eq("  但确实尝试过", #del, 1)
@@ -651,14 +691,14 @@ do
     eq("抛异常不传播,计数为 0", run_prune(p, "没有这条"), 0)
     eq("  并且把该试的两条都试了", #del, 2)
 
-    -- ⑨ provider 不支持删除(老版本):放弃,不误报
+    -- ⑨ 没有条件删除接口时跳过,不退回无条件删除
     items = {}
     for i = 1, 5 do items[i] = record("汉王C7T", 1000 + i, i) end
-    local p9 = new_plugin{ ui = { cloudstorage = { providers = { webdav = {
-        run = function(cb) cb() end,
-        listFolder = function() return items end,
-    } } } } }
-    eq("provider 不能删:计数为 0(也不会报成功)", run_prune(p9, "没有这条"), 0)
+    local p9 = new_plugin()
+    local safe_delete = WebDAV.delete_file
+    WebDAV.delete_file = nil
+    eq("没有条件删除能力时跳过清理", run_prune(p9, "没有这条"), 0)
+    WebDAV.delete_file = safe_delete
 
     -- ⑩ 三台设备各超限:条数相加
     items = {}
@@ -671,17 +711,51 @@ do
 
     -- ⑪ list_history 自己崩掉:整段被 pcall 包住,清理绝不能把上传流程带崩;
     --    但也必须**回调出去**,否则调用方会一直等。
-    local p11 = new_plugin{ ui = { cloudstorage = { providers = { webdav = {
-        run = function() error("dispatcher down") end,
-        listFolder = function() return {} end,
-        deleteFile = function() return true end,
-    } } } } }
+    local p11 = new_plugin()
+    WebDAV.list_history = function() error("dispatcher down") end
     local called = false
     local ok11 = pcall(function()
-        p11:_prune_history("deadbeef", "x", function() called = true end)
+        p11:_prune_history(book_id, "x", function() called = true end)
     end)
     check("派发崩掉也不抛异常", ok11)
     eq("  仍然回调(计数 0)", called, true)
+
+    -- ⑫ 清理过程中目标配置原地改变：在途请求保留原目标，停止后续删除且只回调一次。
+    items = {}
+    for i = 1, 5 do items[i] = record("汉王C7T", 1000 + i, i) end
+    local p12, deleted12 = prune_plugin(items)
+    local ui_manager = require("ui/uimanager")
+    local original_next_tick, original_delete_file = ui_manager.nextTick, WebDAV.delete_file
+    local pending_delete, delete_target, queue = nil, nil, {}
+    ui_manager.nextTick = function(_, fn) queue[#queue + 1] = fn end
+    WebDAV.delete_file = function(client, url, cb, etag)
+        deleted12[#deleted12 + 1] = { url = url, etag = etag }
+        delete_target = client.server.address
+        pending_delete = cb
+    end
+    local callback_count, callback_n = 0, nil
+    p12:_prune_history(book_id, "没有这条", function(n)
+        callback_count = callback_count + 1
+        callback_n = n
+    end)
+    local steps = 0
+    while #queue > 0 and not pending_delete do
+        steps = steps + 1; assert(steps < 30, "清理验证必须有界")
+        table.remove(queue, 1)()
+    end
+    check("清理已发出首个条件删除", pending_delete ~= nil)
+    p12.server.address = "https://changed.invalid"
+    pending_delete(true)
+    while #queue > 0 do table.remove(queue, 1)() end
+    pending_delete(true)
+    eq("在途清理使用开始时的服务器地址", delete_target, "https://dav.example.com/dav")
+    eq("目标变化后不再继续删除", #deleted12, 1)
+    eq("目标变化时只完成回调一次", callback_count, 1)
+    eq("目标变化后报告已完成删除数", callback_n, 1)
+    ui_manager.nextTick, WebDAV.delete_file = original_next_tick, original_delete_file
+
+    WebDAV.list_history, WebDAV.download, WebDAV.delete_file =
+        original_list_history, original_download, original_delete
 end
 
 -- ============================================================================
@@ -791,6 +865,20 @@ do
     plugin:_sync(entry, "upload", { close_document = true })
     eq("关书自动上传不触发 Moon+ 写回", cached, 1)
     eq("关书自动上传不触发 Moon+ 写回", moon_pushes, 1)
+
+    local pruned = 0
+    local changing = new_plugin{
+        _staging_dir = function() return SETTINGS_DIR end,
+        _prune_history = function() pruned = pruned + 1 end,
+    }
+    WebDAV.upload = function(client, _, cb)
+        client._inkbridge_original_plugin.server.address = "https://other.invalid/dav"
+        cb(true)
+    end
+    local before_moon = moon_pushes
+    changing:_sync(entry, "upload")
+    eq("上传中目标变化时不清理另一服务器", pruned, 0)
+    eq("上传中目标变化时不向另一服务器写Moon+", moon_pushes, before_moon)
     History.observe, State.write_file, WebDAV.upload, Moonsync.auto_push = old_observe, old_write, old_upload, old_auto
 end
 

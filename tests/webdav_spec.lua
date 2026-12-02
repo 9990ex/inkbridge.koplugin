@@ -941,6 +941,65 @@ do
 end
 
 do
+    local doc = plan_doc({ xpointer_ok = true })
+    doc.file = "/current-book.epub"
+    local ui = plan_ui(doc)
+    ui.doc_settings = { readSetting = function() return string.rep("f", 32) end }
+    _last_message = nil
+    WebDAV.confirm_jump({ ui = ui }, {
+        book_id = BOOK_ID, xpointer = XP_OK, text_anchor = ANCHOR, percent = 0.25,
+    })
+    eq("完整身份不匹配时不规划/执行跳转", calls.validated, nil)
+    check("跨书跳转被明确阻止", _last_message and _last_message:find("身份不一致", 1, true))
+end
+
+do
+    local function context()
+        local doc = plan_doc({ xpointer_ok = true, text_at = { [XP_OK] = ANCHOR } })
+        doc.file = "/same-book.epub"
+        local ui = plan_ui(doc)
+        local events = {}
+        ui.doc_settings = { readSetting = function() return BOOK_ID end }
+        ui.handleEvent = function(_, event) events[#events + 1] = event end
+        return { ui = ui }, events, {
+            book_id = BOOK_ID, xpointer = XP_OK, text_anchor = ANCHOR, percent = 0.25,
+        }
+    end
+    local plugin, events, remote = context()
+    WebDAV.confirm_jump(plugin, remote)
+    _last_confirm.ok_callback()
+    eq("身份相符的正常确认仍能跳转", #events, 1)
+
+    plugin, events, remote = context()
+    WebDAV.confirm_jump(plugin, remote)
+    plugin.ui.document = nil
+    _last_confirm.ok_callback()
+    eq("确认框迟到回调不会向已关闭文档跳转", #events, 0)
+
+    plugin, events, remote = context()
+    WebDAV.confirm_jump(plugin, remote)
+    plugin.ui.document = { file = "/new-book.epub" }
+    _last_confirm.ok_callback()
+    eq("确认框弹出后切书不会执行旧跳转", #events, 0)
+
+    plugin, events, remote = context()
+    WebDAV.confirm_jump(plugin, remote)
+    plugin.ui.doc_settings.readSetting = function() return string.rep("f", 32) end
+    _last_confirm.ok_callback()
+    eq("确认时完整身份再次变化也拒绝跳转", #events, 0)
+
+    plugin, events, remote = context()
+    local uploads = 0
+    WebDAV.confirm_jump(plugin, remote, {
+        local_entry = {}, on_upload = function() uploads = uploads + 1 end,
+    })
+    plugin.ui.document = nil
+    _last_dialog.buttons[1][1].callback()
+    _last_dialog.buttons[2][1].callback()
+    check("差异预览关闭书后既不跳转也不上传旧位置", #events == 0 and uploads == 0)
+end
+
+do
     -- 滚动模式:GotoXPointer 走 _gotoPos 把目标行放到视野顶部,首行天然对齐,
     -- 此时绝不能按「落点页」核算并误报「首行对不齐」(滚动模式没有页这回事)
     local doc = plan_doc({

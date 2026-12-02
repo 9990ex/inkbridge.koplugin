@@ -8,6 +8,20 @@ function Sync.refresh(plugin, books, callback)
     if not plugin.server or plugin.server.type ~= "webdav" then
         callback(false, "尚未配置墨桥 WebDAV 目录，请先进入设置。") return
     end
+    local target_server = {}
+    for key, value in pairs(plugin.server) do target_server[key] = value end
+    local client = setmetatable({ server = target_server }, { __index = plugin })
+    local function target_unchanged()
+        local current = plugin.server
+        if type(current) ~= "table" then return false end
+        for key, value in pairs(target_server) do
+            if current[key] ~= value then return false end
+        end
+        for key in pairs(current) do
+            if target_server[key] == nil then return false end
+        end
+        return true
+    end
     local Network = require("ui/network/manager")
     if not Network:isConnected() then
         callback(false, "当前离线，未读取云端；已有缓存仍保留。") return
@@ -33,6 +47,7 @@ function Sync.refresh(plugin, books, callback)
     local function defer(fn)
         UI:nextTick(function()
             if not active then return end
+            if not target_unchanged() then finish(false, "WebDAV 目标已变化，已停止读取；已有缓存保留。") return end
             if not Network:isConnected() then finish(false, "网络已断开，已读取的记录保留。") return end
             local ok = pcall(fn)
             if not ok then finish(false, "读取失败，已有记录保留；请检查同步配置后重试。") end
@@ -57,7 +72,7 @@ function Sync.refresh(plugin, books, callback)
         end
         local function moon_position()
             -- 独立只读上下文；不能给真实 FileManager 临时塞 document。
-            local proxy = { server = plugin.server, ui = { document = { file = book.file } } }
+            local proxy = { server = target_server, ui = { document = { file = book.file } } }
             local body = Moonsync.fetch_po(proxy)
             local po = body and Moon.parse(body)
             if po then return Moonsync.position_from_po(book.file, po) end
@@ -73,8 +88,9 @@ function Sync.refresh(plugin, books, callback)
             end
             defer(next_book)
         end
-        WebDAV.list_history(plugin, id:sub(1, 8), function(ok, entries)
+        WebDAV.list_history(client, id:sub(1, 8), function(ok, entries)
             if not active then return end
+            if not target_unchanged() then finish(false, "WebDAV 目标已变化，已停止读取；已有缓存保留。") return end
             if not ok or type(entries) ~= "table" then
                 issues[#issues + 1] = book.title .. "（墨桥历史未取到）"
                 defer(read_moon) return
@@ -85,8 +101,9 @@ function Sync.refresh(plugin, books, callback)
                 item_index = item_index + 1
                 local item = entries[item_index]
                 if item_index > 6 or not item then defer(read_moon) return end
-                WebDAV.download(plugin, item.url, function(download_ok, remote)
+                WebDAV.download(client, item.url, function(download_ok, remote)
                     if not active then return end
+                    if not target_unchanged() then finish(false, "WebDAV 目标已变化，已停止读取；已有缓存保留。") return end
                     if download_ok and type(remote) == "table" and remote.book_id == id then
                         local source = "墨桥 · " .. tostring(remote.device_label or "远端")
                         local key = source .. "\n" .. tostring(remote.text_anchor or "")
@@ -117,7 +134,7 @@ function Sync.delete_book_remote(plugin, book, callback)
     end
     local State = require("inkbridge_state")
     local ok_id, book_id = pcall(State.book_id, book.file)
-    if not ok_id or type(book_id) ~= "string" or book_id == "" then
+    if not ok_id or type(book_id) ~= "string" or #book_id ~= 32 or book_id:find("[^%x]") then
         callback(false, "无法核对书籍内容身份，未删除云端记录。")
         return
     end
@@ -125,6 +142,13 @@ function Sync.delete_book_remote(plugin, book, callback)
         callback(false, "本机书籍内容已变化，请先刷新历史；未删除云端记录。")
         return
     end
+    if type(plugin.server) ~= "table" or plugin.server.type ~= "webdav" then
+        callback(false, "WebDAV 书库目标无效，未删除云端记录。")
+        return
+    end
+    local target_server = {}
+    for key, value in pairs(plugin.server) do target_server[key] = value end
+    local client = setmetatable({ server = target_server }, { __index = plugin })
     local Network = require("ui/network/manager")
     if not Network:isConnected() then callback(false, "当前离线，未删除云端记录。") return end
     Sync.deleting = true
@@ -138,58 +162,103 @@ function Sync.delete_book_remote(plugin, book, callback)
         UI:unschedule(watchdog)
         callback(ok, message)
     end
+    local function target_unchanged()
+        if not active then return false end
+        local current = plugin.server
+        local same = type(current) == "table"
+        if same then
+            for key, value in pairs(target_server) do
+                if current[key] ~= value then same = false; break end
+            end
+        end
+        if same then
+            for key in pairs(current) do
+                if target_server[key] == nil then same = false; break end
+            end
+        end
+        if not same then
+            finish(false, "WebDAV 目标已变化，请刷新后重试；未继续删除。")
+            return false
+        end
+        return true
+    end
     watchdog = function()
         finish(false, "云端操作超时，结果需刷新核对；本地状态未修改。")
     end
     UI:scheduleIn(60, watchdog)
     local WebDAV = require("inkbridge_webdav")
-    WebDAV.list_history(plugin, book_id:sub(1, 8), function(ok, entries)
-        if not active then return end
+    local list_callback_called = false
+    local function on_listed(ok, entries)
+        if not active or list_callback_called then return end
+        list_callback_called = true
+        if not target_unchanged() then return end
         if not ok or type(entries) ~= "table" then
             finish(false, "无法核对云端文件，未删除。")
             return
         end
         local matches, index, deleted = {}, 0, 0
         local function delete_next()
+            if not target_unchanged() then return end
             index = index + 1
-            local item = matches[index]
-            if not item then
+            local target = matches[index]
+            if not target then
                 finish(true, deleted == 0 and "云端没有这本书的墨桥历史记录。"
                     or ("已删除 " .. deleted .. " 条云端记录；本地历史和缓存保留。"))
                 return
             end
-            WebDAV.delete_file(plugin, item.url, function(delete_ok)
-                if not active then return end
+            local delete_callback_called = false
+            local function on_deleted(delete_ok)
+                if not active or delete_callback_called then return end
+                delete_callback_called = true
                 if not delete_ok then
                     finish(false, deleted > 0 and ("云端删除中断，已删除 " .. deleted .. " 条；本地状态保留。")
                         or "云端删除失败；本地状态保留。")
                     return
                 end
                 deleted = deleted + 1
-                delete_next()
-            end)
+                UI:nextTick(delete_next)
+            end
+            local called, call_err = pcall(WebDAV.delete_file, client, target.item.url,
+                on_deleted, target.etag)
+            if not called then on_deleted(false, call_err) end
         end
         local function verify_next()
+            if not target_unchanged() then return end
             index = index + 1
             local item = entries[index]
             if not item then
                 index = 0
-                delete_next()
+                UI:nextTick(delete_next)
                 return
             end
-            WebDAV.download(plugin, item.url, function(download_ok, remote, err)
-                if not active then return end
+            local download_callback_called = false
+            local function on_downloaded(download_ok, remote, err, etag)
+                if not active or download_callback_called then return end
+                download_callback_called = true
+                if not target_unchanged() then return end
                 if not download_ok then
                     finish(false, "云端记录预检失败，未执行删除：" .. tostring(err or "读取失败"))
                     return
                 end
-                if remote and remote.book_id == book_id then matches[#matches + 1] = item end
-                verify_next()
-            end)
+                if remote and remote.book_id == book_id then
+                    if not WebDAV.strong_etag(etag) then
+                        finish(false, "服务器未提供强 ETag，无法安全删除；未执行删除。")
+                        return
+                    end
+                    matches[#matches + 1] = { item = item, etag = etag }
+                end
+                UI:nextTick(verify_next)
+            end
+            local called, call_err = pcall(WebDAV.download, client, item.url, on_downloaded)
+            if not called then
+                finish(false, "云端记录预检异常，未继续删除：" .. tostring(call_err))
+            end
         end
         index = 0
-        verify_next()
-    end)
+        UI:nextTick(verify_next)
+    end
+    local called, call_err = pcall(WebDAV.list_history, client, book_id:sub(1, 8), on_listed)
+    if not called then finish(false, "无法列出云端记录：" .. tostring(call_err)) end
 end
 
 return Sync

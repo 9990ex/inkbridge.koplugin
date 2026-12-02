@@ -358,10 +358,33 @@ end
 
 -- 发起一次手动上传或只读下载。
 function InkBridge:_sync(entry, mode, options)
+    local target_server = {}
+    local has_server_table = type(self.server) == "table"
+    if has_server_table then
+        for key, value in pairs(self.server) do target_server[key] = value end
+    end
+    local client = setmetatable({ server = target_server, _inkbridge_original_plugin = self }, { __index = self })
+    local function target_unchanged()
+        if not has_server_table then return self.server == nil end
+        if type(self.server) ~= "table" then return false end
+        for key, value in pairs(target_server) do
+            if self.server[key] ~= value then return false end
+        end
+        for key in pairs(self.server) do
+            if target_server[key] == nil then return false end
+        end
+        return true
+    end
+    local function stop_if_changed()
+        if target_unchanged() then return false end
+        show("墨桥：WebDAV 目标已变化，已停止后续操作。")
+        return true
+    end
     if mode == "download" then
         entry.home_chapter = require("inkbridge_home_history").captureChapter(self.ui, entry)
         local prefix = self:_history_prefix(entry)
-        WebDAV.list_history(self, prefix, function(ok, entries, list_err)
+        WebDAV.list_history(client, prefix, function(ok, entries, list_err)
+            if stop_if_changed() then return end
             if not ok then
                 show("墨桥：读取云端历史记录失败 —— " .. WebDAV.describe_error(list_err))
                 return
@@ -370,18 +393,22 @@ function InkBridge:_sync(entry, mode, options)
             if #entries == 0 then
                 -- 兼容 0.1.x 只写一份哈希文件的旧记录
                 local legacy_name = "inkbridge-progress-" .. entry.book_id .. ".json"
-                local legacy = (self.server.url or "")
+                local legacy = (client.server.url or "")
                 legacy = legacy == "" and legacy_name or legacy .. "/" .. legacy_name
-                WebDAV.download(self, legacy, function(legacy_ok, remote, legacy_err)
+                WebDAV.download(client, legacy, function(legacy_ok, remote, legacy_err)
+                    if stop_if_changed() then return end
                     if legacy_ok and remote then
-                        UIManager:nextTick(function() WebDAV.confirm_jump(self, remote) end)
+                        UIManager:nextTick(function()
+                            if not stop_if_changed() then WebDAV.confirm_jump(client, remote) end
+                        end)
                     elseif legacy_err ~= "missing" then
                         show("墨桥：读取旧版远端记录失败 —— " .. WebDAV.describe_error(legacy_err))
                     else
                         -- 首次同步 TXT 往往只有 Moon+ 的 .po，不能因没有墨桥历史就提前返回。
-                        Moonsync.peek_po(self, function(peek)
+                        Moonsync.peek_po(client, function(peek)
+                            if stop_if_changed() then return end
                             if peek then
-                                Moonsync.import_from_moon(self)
+                                Moonsync.import_from_moon(client)
                             else
                                 show("墨桥：没有找到这本书的历史记录。")
                             end
@@ -394,29 +421,35 @@ function InkBridge:_sync(entry, mode, options)
             -- 顺带看一眼静读天下的 .po,作为附加项列在最后。
             -- 取不到**也照样列出来**(显示「静读天下：无数据»)——
             -- 一项凭空消失比"明确告诉你没有"更让人困惑。
-            Moonsync.peek_po(self, function(peek)
+            Moonsync.peek_po(client, function(peek)
+                if stop_if_changed() then return end
                 local extra = {
-                    text = Moonsync.peek_label(peek, os.time(), Moonsync.local_position(self)),
+                    text = Moonsync.peek_label(peek, os.time(), Moonsync.local_position(client)),
                     preview_entry = peek and function()
-                        local location = Moonsync.position_from_po(self.ui.document.file, peek.po)
+                        local location = Moonsync.position_from_po(client.ui.document.file, peek.po)
                         if not location then return end
                         return { text_anchor = location.snippet, character_percent = location.character_percent,
                             require_unique_text = true, device_label = "静读天下", updated_at = peek.modified }
                     end or nil,
                     on_select = function()
                         if peek then
-                            Moonsync.import_from_moon(self)
+                            if stop_if_changed() then return end
+                            Moonsync.import_from_moon(client)
                         else
                             -- 自动推的名字找不到时,十有八九是两边的书名不一致。
                             -- 直接让用户从目录里挑一份,比丢一句"没有"有用得多。
-                            Moonsync.pick_po(self, function(name)
-                                Moonsync.import_named(self, name)
+                            if stop_if_changed() then return end
+                            Moonsync.pick_po(client, function(name)
+                                if stop_if_changed() then return end
+                                Moonsync.import_named(client, name)
                             end)
                         end
                     end,
                 }
-                WebDAV.choose_history(self, entries, function(item)
-                    WebDAV.download(self, item.url, function(download_ok, remote, remote_err)
+                WebDAV.choose_history(client, entries, function(item)
+                    if stop_if_changed() then return end
+                    WebDAV.download(client, item.url, function(download_ok, remote, remote_err)
+                        if stop_if_changed() then return end
                         if not download_ok then
                             show("墨桥：下载失败 —— " .. WebDAV.describe_error(remote_err))
                             return
@@ -429,15 +462,17 @@ function InkBridge:_sync(entry, mode, options)
                             show("墨桥：远端记录不属于当前书籍，已停止。")
                             return
                         end
-                        if not InkBridge:_position_differs(entry, remote) then
+                        if not self:_position_differs(entry, remote) then
                             show("墨桥：远端记录与当前位置相同。")
                             return
                         end
                         remote.server_modified = tonumber(item.modification)
                         UIManager:nextTick(function()
-                            WebDAV.confirm_jump(self, remote, {
+                            if stop_if_changed() then return end
+                            WebDAV.confirm_jump(client, remote, {
                                 local_entry = entry,
                                 on_upload = function()
+                                    if stop_if_changed() then return end
                                     self:_with_network(function() self:_sync(entry, "upload") end)
                                 end,
                             })
@@ -459,7 +494,7 @@ function InkBridge:_sync(entry, mode, options)
 
     -- 历史记录是追加式文件，直接上传当前文件名即可。
     -- 只有 Cloud Storage 收到 provider 的 2xx 回调后才显示成功。
-    WebDAV.upload(self, history_path, function(upload_ok, upload_err)
+    WebDAV.upload(client, history_path, function(upload_ok, upload_err)
         -- 无论成功失败都清掉本地暂存文件。它是每次上传新建的（文件名含秒级时间戳），
         -- 不清理会让设备设置目录无限增长。必须放在回调里：provider 要在这之后
         -- 才真正读完该文件；且回调只会触发一次（WebDAV.upload 内部有去重）。
@@ -472,8 +507,10 @@ function InkBridge:_sync(entry, mode, options)
             -- 整段用 pcall 包住:写回失败绝不能影响"上传成功"这个结论。
             local moon_note
             local ok_auto, note = true, nil
-            if not (options and options.close_document) then
-                ok_auto, note = pcall(Moonsync.auto_push, self)
+            if stop_if_changed() then
+                note = "WebDAV 目标已变化，静读天下写回与历史清理已跳过"
+            elseif not (options and options.close_document) then
+                ok_auto, note = pcall(Moonsync.auto_push, client)
             end
             if ok_auto then
                 moon_note = note
@@ -485,9 +522,9 @@ function InkBridge:_sync(entry, mode, options)
             -- 保留策略(见 _prune_history 的说明)。刻意放在 show **之后**,而且不参与
             -- 上面那句话:它是后台维护,不该让用户多等一次网络往返,
             -- 也不该改变"上传成功"这个结论(整段 pcall 包住)。
-            pcall(function()
-                self:_prune_history(self:_history_prefix(entry), history_name)
-            end)
+            if target_unchanged() then
+                pcall(function() client:_prune_history(entry.book_id, history_name) end)
+            end
         else
             show("墨桥：阅读进度上传失败 —— " .. WebDAV.describe_error(upload_err))
         end
@@ -511,68 +548,140 @@ InkBridge.HISTORY_KEEP = 3
 
 -- 删掉超出上限的旧记录;完成(或放弃)时回调删掉的条数。
 --
--- 四条安全线,缺一不可 —— 删除是**不可逆**的:
---   1. 只处理 list_history 认出来的记录。它按书名短哈希筛,别的东西根本进不来;
---   2. **刚上传的那一条永不删**(按文件名精确排除),哪怕服务器把它的时间戳给成 0
---      导致它排在最后 —— 删掉它等于这次上传白做;
---   3. **认不出设备名的记录一律不碰**(旧格式)。宁可多留一个,也不能把另一台设备
---      唯一的记录当成垃圾清掉;
---   4. 全程 pcall,而且调用点在"上传成功"之后 —— 清理失败绝不能影响那个结论。
-function InkBridge:_prune_history(prefix, keep_name, on_done)
+-- 删除是**不可逆**的,每条安全线缺一不可:
+--   1. list_history 的短哈希只产生候选,下载后还要核对完整 book_id;
+--   2. 只有取得强 ETag 的记录才能参与删除,并以 If-Match 防止并发改写后误删;
+--   3. **刚上传的那一条永不删**(按文件名精确排除),不依赖服务器时间戳;
+--   4. **认不出设备名的记录一律不碰**(旧格式),避免误清另一台设备的历史;
+--   5. 删除使用开始时 WebDAV 目标的快照,配置变化后停止后续请求;
+--   6. 派发和回调均有异常/重复保护,且清理失败不改变已报告的上传成功。
+function InkBridge:_prune_history(book_id, keep_name, on_done)
+    local owner = self._inkbridge_original_plugin or self
+    local finished = false
     local function done(n)
+        if finished then return end
+        finished = true
         if on_done then pcall(on_done, n or 0) end
     end
-    if type(WebDAV.delete_file) ~= "function" then done(0); return end
+    if type(book_id) ~= "string" or #book_id ~= 32 or book_id:find("[^%x]") then
+        done(0)
+        return
+    end
+    if type(self.server) ~= "table" or self.server.type ~= "webdav" then done(0); return end
+    local target_server = {}
+    for key, value in pairs(self.server) do target_server[key] = value end
+    local function target_unchanged()
+        if type(owner.server) ~= "table" then return false end
+        for key, value in pairs(target_server) do
+            if owner.server[key] ~= value then return false end
+        end
+        for key in pairs(owner.server) do
+            if target_server[key] == nil then return false end
+        end
+        return true
+    end
+    local client = setmetatable({ server = target_server }, { __index = self })
+    if type(WebDAV.delete_file) ~= "function" or type(WebDAV.download) ~= "function" then
+        done(0)
+        return
+    end
 
     local ok_call, err = pcall(function()
-        WebDAV.list_history(self, prefix, function(listed, entries)
+        WebDAV.list_history(client, book_id:sub(1, 8), function(listed, entries)
+            if finished then return end
             if not listed or type(entries) ~= "table" then done(0); return end
 
-            -- 按设备分组
-            local by_device = {}
+            -- 短哈希只用于找候选；逐条核对完整身份和强 ETag 后才允许参与清理。
+            local candidates, candidate_index = {}, 0
             for _, item in ipairs(entries) do
                 local device = self:_record_device(item.text)
                 if device and item.url then
-                    by_device[device] = by_device[device] or {}
-                    table.insert(by_device[device], item)
+                    candidates[#candidates + 1] = { item = item, device = device }
                 end
             end
-
-            local doomed = {}
-            for _, list in pairs(by_device) do
-                -- list_history 已经按服务器时间从新到旧排过,这里再排一次:
-                -- 删除不可逆,不该依赖"别人保证的顺序"。
-                table.sort(list, function(a, b)
-                    -- 新上传项必须占用一个名额，即使服务器给它的时间最旧。
-                    if a.text == keep_name then return b.text ~= keep_name end
-                    if b.text == keep_name then return false end
-                    return (tonumber(a.modification) or 0) > (tonumber(b.modification) or 0)
-                end)
-                for i = InkBridge.HISTORY_KEEP + 1, #list do
-                    if list[i].text ~= keep_name then
-                        doomed[#doomed + 1] = list[i]
+            local by_device = {}
+            local function plan_deletions()
+                local doomed = {}
+                for _, list in pairs(by_device) do
+                    table.sort(list, function(a, b)
+                        if a.item.text == keep_name then return b.item.text ~= keep_name end
+                        if b.item.text == keep_name then return false end
+                        return (tonumber(a.item.modification) or 0)
+                            > (tonumber(b.item.modification) or 0)
+                    end)
+                    for i = InkBridge.HISTORY_KEEP + 1, #list do
+                        if list[i].item.text ~= keep_name then doomed[#doomed + 1] = list[i] end
                     end
                 end
-            end
+                if #doomed == 0 then done(0); return end
 
-            if #doomed == 0 then done(0); return end
-
-            -- 一条一条删:provider.run 是同步回调,但删除是网络动作,
-            -- 串行更稳,也避免同时开一堆连接。
-            local index, deleted = 0, 0
-            local function step()
-                index = index + 1
-                local item = doomed[index]
-                if not item then done(deleted); return end
-                local ok_del = pcall(function()
-                    WebDAV.delete_file(self, item.url, function(ok_one)
+                -- 串行条件删除；If-Match 可阻止核对后被并发改写的文件误删。
+                local index, deleted = 0, 0
+                local function step()
+                    if finished then return end
+                    if not target_unchanged() then done(deleted); return end
+                    index = index + 1
+                    local target = doomed[index]
+                    if not target then done(deleted); return end
+                    local callback_called = false
+                    local function on_deleted(ok_one)
+                        if callback_called or finished then return end
+                        callback_called = true
                         if ok_one then deleted = deleted + 1 end
-                        step()
-                    end)
-                end)
-                if not ok_del then step() end
+                        UIManager:nextTick(step)
+                    end
+                    local called, call_err = pcall(WebDAV.delete_file, client, target.item.url,
+                        on_deleted, target.etag)
+                    if not called then
+                        pcall(function()
+                            require("logger").warn("InkBridge history cleanup delete failed",
+                                tostring(call_err):match("^[^\n]*:%d+:") or "unknown source")
+                        end)
+                        on_deleted(false)
+                    end
+                end
+                UIManager:nextTick(step)
             end
-            step()
+
+            local function verify_next()
+                candidate_index = candidate_index + 1
+                local candidate = candidates[candidate_index]
+                if not candidate then plan_deletions(); return end
+                local callback_called = false
+                local function on_download(ok, remote, _, etag)
+                    if callback_called or finished then return end
+                    callback_called = true
+                    if not target_unchanged() then done(0); return end
+                    local valid_remote_id = type(remote) == "table"
+                        and type(remote.book_id) == "string" and #remote.book_id == 32
+                        and not remote.book_id:find("[^%x]")
+                    if not ok or not valid_remote_id then
+                        done(0)
+                        return
+                    end
+                    if remote.book_id == book_id then
+                        if not WebDAV.strong_etag(etag) then
+                            done(0)
+                            return
+                        end
+                        local list = by_device[candidate.device] or {}
+                        by_device[candidate.device] = list
+                        list[#list + 1] = { item = candidate.item, etag = etag }
+                    end
+                    UIManager:nextTick(verify_next)
+                end
+                if finished then return end
+                if not target_unchanged() then done(0); return end
+                local called, call_err = pcall(WebDAV.download, client, candidate.item.url, on_download)
+                if not called then
+                    pcall(function()
+                        require("logger").warn("InkBridge history cleanup verification failed",
+                            tostring(call_err):match("^[^\n]*:%d+:") or "unknown source")
+                    end)
+                    on_download(false)
+                end
+            end
+            UIManager:nextTick(verify_next)
         end)
     end)
 
@@ -1165,7 +1274,10 @@ function InkBridge:_auto_check_moon(entry)
             cancel_text = "忽略",
             ok_callback = function()
                 -- 已经问过用户了,让 import 直接跳,别再弹第二个确认框
-                Moonsync.import_from_moon(self, { already_confirmed = true })
+                Moonsync.import_from_moon(self, {
+                    already_confirmed = true,
+                    expected_book_id = entry.book_id,
+                })
             end,
         })
     end)

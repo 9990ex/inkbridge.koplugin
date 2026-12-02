@@ -28,8 +28,8 @@ KOReader 插件 InkBridge+(墨桥+)的开发文档。功能:通过 KOReader 自�
 | `tests/moon_spec.lua` | `.po` 进度格式的解析与生成（spine 索引、章内字符偏移、百分比回退、嵌套 EPUB 块、越界与畸形输入） |
 | `tests/moontxt_spec.lua` | TXT 严格解码、UTF-16 源索引、手机/平板分块显示坐标、短段确认回退、反向全文唯一与往返核对 |
 | `tests/moonsync_spec.lua` | 静读天下互通：下载列表、条件写回（远端复读/强ETag/持久备份/回读校验）、兼容平台、手动选文件、目录换算与输入兜底、`peek_po` |
-| `tests/webdav_spec.lua` | 云存储层：远端路径校验、只读下载、延后/重复调度、WebDAV 共享配置隔离、条件删除、历史筛选、目录及 `show_unsupported` 还原、**借 KOReader 云浏览器选目录（`pick_folder`）**、**跳转方式分级 `_plan_jump`**、错误码说明、全文搜索期间的输入防护 |
-| `tests/main_spec.lua` | 云端文件名生成（格式、分段、UTF-8 截断、非法字符）、位置比较、上传后清理暂存文件、未联网时的提示流程、**下载临时路径为纯 ASCII**、**云端历史保留策略**、**设备名探测与截断** |
+| `tests/webdav_spec.lua` | 云存储层：远端路径校验、只读下载、延后/重复调度、WebDAV 共享配置隔离、条件删除、跨书跳转身份守卫、历史筛选、目录及 `show_unsupported` 还原、**借 KOReader 云浏览器选目录（`pick_folder`）**、**跳转方式分级 `_plan_jump`**、错误码说明、全文搜索期间的输入防护 |
+| `tests/main_spec.lua` | 云端文件名生成（格式、分段、UTF-8 截断、非法字符）、位置比较、上传后清理暂存文件、未联网时的提示流程、**下载临时路径为纯 ASCII**、**带完整身份和强 ETag 的云端历史保留策略**、WebDAV 目标变化隔离、**设备名探测与截断** |
 | `tests/menu_spec.lua` | 墨桥页签原位下拉图标网格：原生页签与页脚、动作委托、动态配置、窄屏与 DPI、自高级子菜单返回 |
 | `tests/rebuild_spec.lua` | EPUB 正文提取、实体与路径校验、章名误判防护、卷层级、脚本内容、章号章名合并、spine 顺序、打包回读、重名保护、取消清理、打开新副本、阶段进度与每秒节流 |
 | `tests/state_spec.lua` | 文本锚点规范化（UTF-8 按字符计数、**xpointer 字符偏移**）、阅读位置采集、记录校验与向后兼容、紧凑载荷的结构与体积 |
@@ -37,8 +37,8 @@ KOReader 插件 InkBridge+(墨桥+)的开发文档。功能:通过 KOReader 自�
 | `tests/update_install_spec.lua` | 更新包摘要、ZIP 路径拒绝、插件替换及回滚、旧 Moon+ 快照迁移与保留 |
 | `tests/fileio_spec.lua` | 记录与进度快照共用的完整写入、POSIX/Windows 覆盖替换、恢复备份与失败清理 |
 | `tests/home_spec.lua` | 首页正文缓存上限、去重、书籍版本、正在阅读与独立历史分页、固定栏目与布局缓存、启动设置恢复、时钟生命周期和唯一锚点重放 |
-| `tests/home_sync_spec.lua` | 首页手动只读补全：三书限量、墨桥完整身份、Moon独立上下文、离线、超时、迟到回调和部分失败 |
-| `tests/library_spec.lua` | 本地目录递归扫描、目录优先级、取消和文件过滤、WebDAV 递归书目扫描、服务器/账号/目录身份、完整身份归组与单条云端删除守卫 |
+| `tests/home_sync_spec.lua` | 首页手动只读补全与整书云端删除：三书限量、完整身份、强 ETag 条件删除、目标变化/异常守卫、大量历史逐条让出 UI、离线、超时、迟到回调和部分失败 |
+| `tests/library_spec.lua` | 本地目录递归扫描、目录优先级、取消和文件过滤、WebDAV 递归书目扫描、服务器/账号/目录身份、原地目标变化保护、完整身份归组与单条云端删除守卫 |
 | `tests/calendar_spec.lua` | 离线公历转农历、实际日期对照、闰月与非法日期 |
 | `tests/home_preview_spec.lua` | 原书章节与正文选段、全书唯一锚点、标题取正文、跨文件续文、空章与重复拒绝、UTF8、分批处理、取消及身份变化 |
 | `tests/book_files_spec.lua` | 本地文件改名与两种删除、保留保护、历史与缓存迁移、名称与文件身份检查、同名拒绝、失败不更新数据 |

@@ -852,6 +852,14 @@ end
 -- 这里直接跳,不再弹第二个确认框。
 function Moonsync.import_from_moon(plugin, opts)
     local plat = Moonsync.get_platform()
+    local current_doc = plugin and plugin.ui and plugin.ui.document
+    if opts and opts.expected_book_id then
+        local current_id = current_doc and require("inkbridge_state").book_id(current_doc.file, plugin.ui)
+        if current_id ~= opts.expected_book_id then
+            show("墨桥：当前书籍已变化，已取消旧的静读天下跳转。")
+            return
+        end
+    end
     local body, ferr = Moonsync.fetch_po(plugin, opts and opts.filename)
     if not body then
         show("墨桥：没能取到" .. plat.name .. "的进度文件。\n" .. tostring(ferr)
@@ -866,6 +874,11 @@ function Moonsync.import_from_moon(plugin, opts)
     end
 
     local doc = plugin.ui.document
+    local book_id = require("inkbridge_state").book_id(doc.file, plugin.ui)
+    if type(book_id) ~= "string" or #book_id ~= 32 or book_id:find("[^%x]") then
+        show("墨桥：无法确认当前书籍身份，已停止跳转。")
+        return
+    end
     local location, lerr = Moonsync.position_from_po(doc.file, po)
     if not location then
         show("墨桥：静读天下的位置无法可靠还原（" .. tostring(lerr) .. "）。")
@@ -877,6 +890,7 @@ function Moonsync.import_from_moon(plugin, opts)
     local function jump()
       local ok_jump, jerr = pcall(function()
         WebDAV.confirm_jump(plugin, {
+            book_id           = book_id,
             text_anchor       = location.snippet,
             character_percent = location.character_percent,
             require_unique_text = true,
