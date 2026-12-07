@@ -21,10 +21,15 @@ local function char_count(text)
     for i = 1, #text do local b = text:byte(i); if b < 128 or b >= 192 then count = count + 1 end end
     return count
 end
+-- 与 compact 的 %s+ 同口径：Lua 的 %s 匹配空格与 \t\n\v\f\r。
+-- Kindle 上逐字符 sub+match 会为每个字节建临时字符串并启动模式引擎，直接判字节。
+local function is_space_byte(byte)
+    return byte == 32 or byte == 9 or byte == 10 or byte == 11 or byte == 12 or byte == 13
+end
 local function original_offset(text, compact_offset)
     local kept = 0
     for i = 1, #text do
-        if not text:sub(i, i):match("%s") then
+        if not is_space_byte(text:byte(i)) then
             kept = kept + 1
             if kept == compact_offset then return i end
         end
@@ -68,9 +73,11 @@ function Preview.analyzer(records)
         text = table.concat(text)
         for _, match in ipairs(self.matches) do
             if match.candidate then append(match.candidate, segments, 1) end
-            if #match.anchor > 0 then
+            -- count 只用于区分 0/1/≥2（见 results）：达到 2 即已判 ambiguous，
+            -- 继续精确计数只会让 Kindle 反复扫描同一批文本。已判定的锚点后续批次直接跳过。
+            if match.count < 2 and #match.anchor > 0 then
                 local from = 1
-                while true do
+                while match.count < 2 do
                     local first = text:find(match.anchor, from, true)
                     if not first then break end
                     match.count = match.count + 1

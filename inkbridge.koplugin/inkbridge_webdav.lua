@@ -433,6 +433,72 @@ function WebDAV.download(plugin, remote_path, callback)
     end)
 end
 
+-- 整书只读 GET，流式写入调用方独占的暂存目录；不经过会回传 PUT 的 sync。
+-- 自行保留 http.request 的传输结果，避免旧 provider 丢弃首返回值后把半包当成成功。
+function WebDAV.download_file(plugin, remote_path, path, callback, options)
+    options = options or {}
+    local server = plugin.server
+    local providers = plugin.ui and plugin.ui.cloudstorage and plugin.ui.cloudstorage.providers
+    local provider = providers and providers.webdav
+    if type(server) ~= "table" or server.type ~= "webdav" then
+        callback(false, "尚未设置 WebDAV 书库目录。") return
+    end
+    if not provider or type(provider.run) ~= "function" then
+        callback(false, "KOReader 的 WebDAV 组件不可用。") return
+    end
+    if not is_safe_remote_path(remote_path) then callback(false, "云端文件路径无效。") return end
+    run_provider(provider, server, function()
+        if options.valid and not options.valid() then return false, "下载已取消或目标已变化。" end
+        local lfs = require("libs/libkoreader-lfs")
+        if lfs.symlinkattributes(path) then return false, "暂存文件已存在，未覆盖。" end
+        local file = io.open(path, "wb")
+        if not file then return false, "无法创建下载暂存文件。" end
+        local bytes, write_failed, size_exceeded = 0, false, false
+        local expected = tonumber(options.size)
+        local time = require("ui/time")
+        local deadline = options.deadline or (time.now() + time.s(tonumber(options.timeout) or 300))
+        local socketutil = require("socketutil")
+        local safe, transferred, code, headers = pcall(function()
+            socketutil:set_timeout(socketutil.FILE_BLOCK_TIMEOUT, socketutil.FILE_TOTAL_TIMEOUT)
+            return require("socket.http").request{
+                url = server.address:gsub("/+$", "") .. "/" .. util.urlEncode(remote_path:gsub("^/+", ""), "/"),
+                method = "GET", user = server.username, password = server.password,
+                sink = function(chunk, err)
+                    if err then write_failed = true; return nil, err end
+                    if chunk then
+                        if time.now() >= deadline or (options.valid and not options.valid()) then
+                            write_failed = true; return nil, socketutil.SINK_TIMEOUT_CODE
+                        end
+                        -- 书目声明的大小也是流式写盘上限，不能先写完整个异常响应才拒绝。
+                        if expected and bytes + #chunk > expected then
+                            size_exceeded = true; return nil, "download size exceeded"
+                        end
+                        if not file:write(chunk) then write_failed = true; return nil, "local write failed" end
+                        bytes = bytes + #chunk
+                    end
+                    return 1
+                end,
+            }
+        end)
+        local reset = pcall(socketutil.reset_timeout, socketutil)
+        local close_ok, closed = pcall(file.close, file)
+        if size_exceeded then return false, "下载文件超过书目大小，请刷新书目后重试。" end
+        if not safe or not reset or not transferred or code ~= 200 or write_failed or not close_ok or not closed then
+            return false, type(code) == "number" and ("下载失败（HTTP " .. code .. "），未保存书籍。")
+                or "下载传输或文件写入失败，未保存书籍。"
+        end
+        local length = type(headers) == "table" and tonumber(headers["content-length"])
+        if bytes == 0 or (length and length ~= bytes) or (expected and expected ~= bytes) then
+            return false, "下载文件大小不符，请刷新书目后重试。"
+        end
+        if time.now() >= deadline or (options.valid and not options.valid()) then return false, "下载已取消、超时或目标已变化。" end
+        return true, nil, type(headers) == "table" and headers.etag
+    end, function(safe, ok, message, etag)
+        if not safe then callback(false, "WebDAV 下载失败，请重试。")
+        else callback(ok, message, etag) end
+    end)
+end
+
 -- 列出当前书籍的历史记录。
 -- 记录文件名以书名开头，但书名可能包含空格或中文；这里依赖 WebDAV
 -- provider 的 listFolder，而不是自行拼接目录或做全盘搜索。

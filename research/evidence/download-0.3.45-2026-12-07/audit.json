@@ -1,0 +1,30 @@
+{
+  "checks": [
+    "真实子进程GET原子发布正确内容",
+    "真实下载来源绑定可回读",
+    "真实超额HTTP响应被拒绝且不发布",
+    "真实慢速GET期间UI继续调度",
+    "真实子进程取消不发布文件并释放锁",
+    "所有失败均清理独占暂存目录",
+    "真实书库呈现下载与未下载条目"
+  ],
+  "version": "0.3.45-alpha",
+  "http": [
+    {
+      "method": "GET",
+      "path": "/books/正常书籍.txt"
+    },
+    {
+      "method": "GET",
+      "path": "/books/oversize.txt"
+    },
+    {
+      "method": "GET",
+      "path": "/books/slow.txt"
+    }
+  ],
+  "original_profile_unchanged": true,
+  "original_profile_files": 34,
+  "runtime_exit_code": 0,
+  "binding_saved": true
+}

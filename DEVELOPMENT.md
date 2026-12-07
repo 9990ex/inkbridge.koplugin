@@ -1,5 +1,7 @@
 # InkBridge+ / 墨桥+ — 开发说明
 
+> **2026-12-07 基线更新**：用户指定的 `releases/交付包/inkbridge.moon.koplugin-v0.3.44-alpha.zip` 已导入，当前在此基础上修复为 0.3.45-alpha。旧书库测试失败确认为完整文件名显示契约变化，已更新；下载超过书目声明大小现于超额块写盘前停止。补齐三个下载 spec 后 WSL 完整 23 组、2624 断言全过；真实 WSL KOReader 七项下载/取消/书库验证通过，用户原配置前后哈希相同。未做实体设备验证。详见 `research/download-0.3.45-validation-2026-12-07.md`；下方原有验证记录按历史解释。
+
 KOReader 插件 InkBridge+(墨桥+)的开发文档。功能:通过 KOReader 自带的 WebDAV 云存储,
 在不同设备之间手动同步当前阅读位置。
 
@@ -36,6 +38,9 @@ KOReader 插件 InkBridge+(墨桥+)的开发文档。功能:通过 KOReader 自�
 | `tests/update_spec.lua` | 版本号比较与 release 页面解析 |
 | `tests/update_install_spec.lua` | 更新包摘要、ZIP 路径拒绝、插件替换及回滚、旧 Moon+ 快照迁移与保留 |
 | `tests/fileio_spec.lua` | 记录与进度快照共用的完整写入、POSIX/Windows 覆盖替换、恢复备份与失败清理 |
+| `tests/download_file_spec.lua` | 整书只读 GET、书目大小流式上限、HTTP/传输/写入/关闭失败与最终大小核验 |
+| `tests/library_download_spec.lua` | 下载编排、来源绑定、取消/超时/目标变化、同名另存、落盘前占用与符号链接拒绝 |
+| `tests/download_worker_spec.lua` | 子进程启动、轮询、终止/回收、超时/目标变化和单次完成 |
 | `tests/home_spec.lua` | 首页正文缓存上限、去重、书籍版本、正在阅读与独立历史分页、固定栏目与布局缓存、启动设置恢复、时钟生命周期和唯一锚点重放 |
 | `tests/home_sync_spec.lua` | 首页手动只读补全与整书云端删除：三书限量、完整身份、强 ETag 条件删除、目标变化/异常守卫、大量历史逐条让出 UI、离线、超时、迟到回调和部分失败 |
 | `tests/library_spec.lua` | 本地目录递归扫描、目录优先级、取消和文件过滤、WebDAV 递归书目扫描、服务器/账号/目录身份、原地目标变化保护、完整身份归组与单条云端删除守卫 |

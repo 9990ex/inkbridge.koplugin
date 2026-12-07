@@ -1,0 +1,24 @@
+ok                  tests/moon_spec.lua  合计：178 通过，0 失败
+ok                  tests/moontxt_spec.lua  合计：149 通过，0 失败
+ok                  tests/moonsync_spec.lua  合计：463 通过，0 失败
+ok                  tests/update_spec.lua  合计：59 通过，0 失败
+ok                  tests/update_install_spec.lua  合计：66 通过，0 失败
+ok                  tests/fileio_spec.lua  合计：51 通过，0 失败
+ok                  tests/webdav_spec.lua  合计：470 通过，0 失败
+ok                  tests/download_file_spec.lua  合计：45 通过，0 失败
+ok                  tests/library_download_spec.lua  合计：27 通过，0 失败
+ok                  tests/download_worker_spec.lua  合计：30 通过，0 失败
+ok                  tests/main_spec.lua  合计：246 通过，0 失败
+ok                  tests/menu_spec.lua  合计：33 通过，0 失败
+ok                  tests/rebuild_spec.lua  合计：125 通过，0 失败
+ok                  tests/state_spec.lua  合计：84 通过，0 失败
+ok                  tests/home_spec.lua  合计：197 通过，0 失败
+ok                  tests/home_sync_spec.lua  合计：64 通过，0 失败
+ok                  tests/library_spec.lua  合计：54 通过，0 失败
+ok                  tests/calendar_spec.lua  合计：23 通过，0 失败
+ok                  tests/home_preview_spec.lua  合计：19 通过，0 失败
+ok                  tests/book_files_spec.lua  合计：31 通过，0 失败
+ok                  tests/material_spec.lua  合计：61 通过，0 失败
+ok                  tests/book_metadata_spec.lua  合计：50 通过，0 失败
+ok                  tests/reading_skin_spec.lua  合计：99 通过，0 失败
+---- 全部通过 ----

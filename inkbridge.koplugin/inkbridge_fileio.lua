@@ -23,6 +23,27 @@ local function replace(tmp, path)
     return true
 end
 
+-- 原子发布新文件，不能用“检查不存在 + rename”模拟不覆盖。
+function FileIO.publish_new(tmp, path)
+    if jit and jit.os == "Windows" then return os.rename(tmp, path) end
+    local ffi = require("ffi")
+    ffi.cdef[[long syscall(long number, ...); int link(const char *oldpath, const char *newpath);]]
+    -- Kindle旧libc和Android未必导出renameat2，直接使用Linux系统调用。
+    local numbers = { x64 = 316, x86 = 353, arm = 382, arm64 = 276 }
+    local number = numbers[jit.arch]
+    if number then
+        local result = ffi.C.syscall(ffi.cast("long", number), ffi.cast("int", -100),
+            ffi.cast("const char *", tmp), ffi.cast("int", -100), ffi.cast("const char *", path), ffi.cast("unsigned int", 1))
+        if result == 0 then return true end
+        local code = ffi.errno()
+        if code ~= 38 and code ~= 22 and code ~= 95 then return nil, "目标已存在或无法原子保存。", code end
+    end
+    -- 老内核退回同文件系统硬链接；不支持的存储明确失败，不降级为可能覆盖的rename。
+    if ffi.C.link(tmp, path) ~= 0 then return nil, "当前存储无法安全发布新文件。", ffi.errno() end
+    os.remove(tmp)
+    return true
+end
+
 function FileIO.write(path, content, suffix)
     local tmp = path .. (suffix or ".tmp")
     local file, err = io.open(tmp, "wb")

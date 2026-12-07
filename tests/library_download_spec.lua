@@ -1,0 +1,108 @@
+-- 下载编排与来源绑定：内存文件系统、可控子进程桩，不触碰真实书籍。
+package.path = "inkbridge.koplugin/?.lua;" .. package.path
+local passed, failed = 0, 0
+local function check(name, value)
+    if value then passed = passed + 1 else failed = failed + 1; print("FAIL " .. name) end
+end
+local files, values, ticks, clock, worker, connected, fail_publish, fail_save
+local id = string.rep("a", 32)
+G_reader_settings = { readSetting = function(_, key) return values[key] end,
+    saveSetting = function(_, key, value) if fail_save then error("设置失败") end; values[key] = value end }
+package.loaded["ui/uimanager"] = { nextTick = function(_, fn) ticks[#ticks + 1] = fn end }
+package.loaded["ui/time"] = { now = function() return clock end, s = function(n) return n end }
+package.loaded["ui/network/manager"] = { isConnected = function() return connected end }
+package.loaded["inkbridge_state"] = { book_id = function() return id end }
+local lfs = { symlinkattributes = function(path, key)
+    local row = files[path]; return key and row and row[key] or not key and row or nil
+end, attributes = function(path) return files[path] end,
+    mkdir = function(path) if files[path] then return false end; files[path] = { mode = "directory" }; return true end,
+    rmdir = function(path) files[path] = nil; return true end }
+package.loaded["libs/libkoreader-lfs"] = lfs
+package.loaded["inkbridge_webdav"] = {
+    _is_safe_remote_path = function(path)
+        return type(path) == "string" and not path:find("..", 1, true) and not path:find("\\", 1, true)
+    end,
+    download_file = function(_, _, path, done)
+        files[path] = { mode = "file", size = 3, modification = 1, change = 1 }
+        done(true)
+    end,
+}
+package.loaded["inkbridge_fileio"] = { publish_new = function(stage, path)
+    if fail_publish or files[path] then return false end
+    files[path], files[stage] = files[stage], nil; return true
+end }
+package.loaded["inkbridge_download_worker"] = { start = function(task, done)
+    worker = { task = task, done = done }
+    return function() worker.cancelled = true end
+end }
+local original_remove = os.remove
+os.remove = function(path) files[path] = nil; return true end
+local Download = require("inkbridge_library_download")
+local function setup()
+    files, values, ticks, clock, worker, connected, fail_publish, fail_save =
+        { ["/local"] = { mode = "directory" } }, {}, {}, 0, nil, true, false, false
+    Download.running = nil
+    local plugin = { server = { type = "webdav", address = "http://test.invalid", url = "books", username = "lab" } }
+    local book = { title = "test.txt", remote = { path = "books/test.txt", title = "test.txt", item = { filesize = 3 } } }
+    return plugin, book
+end
+local function begin(plugin, book, guard)
+    local result, calls = nil, 0
+    local cancel = Download.start(plugin, book, "/local", function(...)
+        result = { ... }; calls = calls + 1
+    end, guard)
+    return cancel, function() return result, calls end
+end
+local function tick() table.remove(ticks, 1)() end
+local function complete() local ok, message = worker.task(); worker.done(ok, message) end
+local plugin, book = setup()
+local cancel, result = begin(plugin, book)
+check("下载先让出UI再启动子进程", Download.running and not worker and #ticks == 1)
+tick(); complete()
+local r = result()
+check("完整下载发布后建立来源绑定", r[1] and book.file == "/local/test.txt"
+    and Download.bindings(plugin.server, { book.remote })[book.remote.path] == book.file)
+check("来源绑定不保存密码", values[Download.KEY][1].origin.password == nil)
+check("成功后清理暂存和运行锁", not Download.running and not files["/local/.inkbridge-download-" .. os.time() .. "-1"])
+files[book.file].size = 99
+check("本机文件变化使绑定失效", Download.bindings(plugin.server, { book.remote })[book.remote.path] == nil)
+
+for _, kind in ipairs({ "cancel_before", "cancel_during", "target", "guard", "timeout", "collision", "publish", "settings" }) do
+    plugin, book = setup()
+    local valid = true
+    cancel, result = begin(plugin, book, function() return valid end)
+    if kind == "cancel_before" then cancel(); tick()
+    else
+        tick()
+        if kind == "cancel_during" then cancel(); check("取消传给子进程", worker.cancelled) end
+        if kind == "target" then plugin.server.address = "http://changed.invalid" end
+        if kind == "guard" then valid = false end
+        if kind == "timeout" then clock = 301 end
+        if kind == "collision" then files["/local/test.txt"] = { mode = "file", original = true } end
+        fail_publish, fail_save = kind == "publish", kind == "settings"
+        complete()
+    end
+    local outcome, calls = result()
+    check("失败只回调一次且释放锁 " .. kind, outcome and not outcome[1] and calls == 1 and not Download.running)
+    check("失败不误建下载标识 " .. kind, not book.file and not values[Download.KEY])
+    if kind == "collision" then check("不覆盖落盘前新占用目标", files["/local/test.txt"].original) end
+end
+
+plugin, book = setup()
+files["/local/test.txt"] = { mode = "file", original = true }
+cancel, result = begin(plugin, book); tick(); complete()
+check("预先同名自动另存且不覆盖", result()[1] and book.file == "/local/test (1).txt" and files["/local/test.txt"].original)
+plugin, book = setup()
+book.remote.path, book.remote.title = "books/link/test.txt", "test.txt"
+files["/local/link"] = { mode = "link" }
+cancel, result = begin(plugin, book)
+check("拒绝符号链接目录且不启动下载", not result()[1] and not Download.running and #ticks == 0)
+plugin, book = setup(); book.remote.path = "other/test.txt"
+cancel, result = begin(plugin, book)
+check("拒绝书库之外路径", not result()[1] and #ticks == 0)
+plugin, book = setup(); connected = false
+cancel, result = begin(plugin, book)
+check("离线不启动下载", not result()[1] and #ticks == 0)
+os.remove = original_remove
+print(string.format("合计：%d 通过，%d 失败", passed, failed))
+os.exit(failed == 0 and 0 or 1)

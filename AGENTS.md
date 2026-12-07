@@ -4,9 +4,15 @@
 手动同步阅读位置。动手前请先读 [`DEVELOPMENT.md`](DEVELOPMENT.md)（含目录结构、验证方法、
 已修复清单、已知精度上限）。
 
+## 当前开发基线（2026-12-07，0.3.45 修复后）
+
+- 用户指定从 `releases/交付包/inkbridge.moon.koplugin-v0.3.44-alpha.zip` 继续开发，包内插件源码已原样导入。本工作区不再以 0.3.40 源码为基线；Git HEAD 尚未随导入更新。
+- 交付包不含测试。导入时旧 `home_spec.lua` 按隐藏扩展名的标题查找而失败，现已按完整文件名更新，并补齐三个下载 spec。当前版本 0.3.45-alpha；完整 WSL 回归 23 组、2624 断言通过，真实 WSL KOReader 七项下载/取消/书库检查通过；不是 Kindle 或安卓真机验证。
+- 完整导入收据、备份位置及验证边界见工作区根 `.opencode/inkbridge-handoff.md` 顶部。不要套用其他工作区的测试结论。
+
 ## 硬性要求
 
-1. **改任何 Lua 代码后必须跑完整回归测试**（2520 条断言，用桩替换 KOReader 的界面/网络模块，
+1. **改任何 Lua 代码后必须跑完整回归测试**（2624 条断言，用桩替换 KOReader 的界面/网络模块，
    **不需要设备**）：
 
    ```bash
@@ -15,13 +21,16 @@
      luajit tests/moonsync_spec.lua   # 463 条  静读天下互通（条件写入、备份、传输失败、平台、目录、字符坐标及书籍身份守卫）
    luajit tests/update_spec.lua          #  59 条  版本比较、release 解析与安装包校验
     luajit tests/update_install_spec.lua  #  66 条  ZIP 拒绝、事务替换、失败恢复、Moon备份迁移及二次解压完整性
-   luajit tests/fileio_spec.lua          #  51 条  临时写入、关闭失败、POSIX/Windows 替换、回滚及备份保护
+    luajit tests/fileio_spec.lua          #  51 条  临时写入、关闭失败、POSIX/Windows 替换、回滚及备份保护
+    luajit tests/download_file_spec.lua   #  45 条  整书流式GET、超额即停、传输和写入失败、大小核验与关闭
+    luajit tests/library_download_spec.lua # 27 条  下载编排、来源绑定、取消超时、目标变化、同名与符号链接保护
+    luajit tests/download_worker_spec.lua #  30 条  子进程轮询、取消超时、目标变化、异常与单次完成
      luajit tests/webdav_spec.lua          # 470 条  WebDAV 调度、配置隔离、重复请求保护、条件删除、跨书及迟到跳转守卫、同步预览与 UI 生命周期
      luajit tests/main_spec.lua            # 246 条  主流程、桥墨平级页签与顺序、设备名、状态页、更新流程、远端目标隔离、清理完整预检及手动彩屏开关
    luajit tests/menu_spec.lua            #  33 条  原生下拉圆形图标、透明背景、间距、去除黑色反馈、动作委托、页签隔离、窄屏与DPI、配置刷新、子菜单返回
    luajit tests/rebuild_spec.lua         # 125 条  正文保留、章节识别与误判防护、卷层级、脚本内容、spine、打包回读、失败清理、取消、新副本身份、实际进度与节流
    luajit tests/state_spec.lua           #  84 条  位置记录、共享文件模块写入、首页章节不进入同步载荷
-   luajit tests/home_spec.lua            # 195 条  首页书库对齐、统一记录卡片、章节摘要、逐条确认删除、关闭返回、元信息入口、分页与生命周期
+    luajit tests/home_spec.lua            # 197 条  首页书库对齐、完整文件名和格式、统一记录卡片、章节摘要、逐条确认删除、关闭返回、元信息入口、分页与生命周期
       luajit tests/home_sync_spec.lua       #  64 条  首页只读补全、完整身份、限量、去重、离线、超时后队列取消、强ETag批删、目标变化、异常恢复及大量历史让出UI
      luajit tests/library_spec.lua         #  54 条  本地及WebDAV递归扫描、服务器身份、目标变化、文件夹层级、排序及逐条删除守卫
    luajit tests/calendar_spec.lua        #  23 条  离线农历、公农历对照、闰月、非法日期及支持边界

@@ -304,8 +304,77 @@ local function title_key(value)
     return value:gsub("%s+", " "):gsub("^%s+", ""):gsub("%s+$", "")
 end
 
+local function suffix(value)
+    return type(value) == "string" and value:lower():match("%.([%w]+)$") or nil
+end
+
+function Library.sameFormat(a, b)
+    return suffix(a) == suffix(b)
+end
+
+local function matching_title(a, b)
+    local left, right = suffix(a), suffix(b)
+    return title_key(a) == title_key(b) and (not left or not right or left == right)
+end
+
+-- 来源条目始终独立；同内容不同路径不能共用可变的book对象。
+local function bound_catalog(cached, remote, exists, identify, remote_books, bindings)
+    local books, by_file, by_id = {}, {}, {}
+    for _, source in ipairs(remote_books or {}) do
+        local book = { title = source.title, path = source.path, remote = source, local_records = {}, cloud_records = {} }
+        books[#books + 1] = book
+        local file = bindings[source.path]
+        if file and Library.sameFormat(file, source.title) and exists(file) then
+            local ok, id = pcall(identify, file)
+            if ok and full_id(id) then
+                book.file, book.id = file, id
+                by_file[file] = by_file[file] or {}
+                by_file[file][#by_file[file] + 1] = book
+                by_id[id] = by_id[id] or {}
+                by_id[id][#by_id[id] + 1] = book
+            end
+        end
+    end
+    for _, row in ipairs(cached or {}) do
+        for _, book in ipairs(by_file[row.file] or {}) do
+            if book.id == row.book_id then
+                for _, record in ipairs(row.records or {}) do
+                    if type(record) == "table" and type(record.text) == "string" then
+                        book.local_records[#book.local_records + 1] = { record = record, file = row.file, book_id = row.book_id }
+                    end
+                end
+            end
+        end
+    end
+    for _, row in ipairs(remote or {}) do
+        local matches = by_id[row.book_id]
+        if not matches then
+            -- 没有本地身份时只接受唯一的名称候选；已知后缀必须相同。
+            local candidate
+            for _, book in ipairs(books) do
+                if not book.id and not book.cloud_id and matching_title(book.title, row.title) then
+                    if candidate then candidate = false; break end
+                    candidate = book
+                end
+            end
+            if candidate and full_id(row.book_id) then
+                matches = { candidate }
+                by_id[row.book_id] = matches
+            end
+        end
+        for _, book in ipairs(matches or {}) do
+            if not suffix(row.title) or Library.sameFormat(book.title, row.title) then
+                book.cloud_id = row.book_id
+                book.cloud_records[#book.cloud_records + 1] = row
+            end
+        end
+    end
+    return books
+end
+
 -- 缓存使用原路径和原记录对象作为删除凭据；书目按完整书籍 ID 合并。
-function Library.catalog(hist, cached, remote, exists, identify, remote_books)
+function Library.catalog(hist, cached, remote, exists, identify, remote_books, bindings)
+    if bindings then return bound_catalog(cached, remote, exists, identify, remote_books, bindings) end
     local books, by_id, visited = {}, {}, {}
     local function book_for(id, title, key)
         key = full_id(id) and id or key
@@ -334,7 +403,7 @@ function Library.catalog(hist, cached, remote, exists, identify, remote_books)
         local key = "remote:" .. remote_book.path
         local book
         for _, existing in ipairs(books) do
-            if not existing.remote and title_key(existing.title) == title_key(remote_book.title) then
+            if not existing.remote and matching_title(existing.title, remote_book.title) then
                 book = existing
                 break
             end
@@ -364,7 +433,7 @@ function Library.catalog(hist, cached, remote, exists, identify, remote_books)
         if not book then
             local key, matched, ambiguous = title_key(row.title), nil, false
             for _, candidate in ipairs(books) do
-                if candidate.remote and title_key(candidate.title) == key then
+                if candidate.remote and title_key(candidate.title) == key and matching_title(candidate.title, row.title) then
                     if matched then ambiguous = true; break end
                     matched = candidate
                 end

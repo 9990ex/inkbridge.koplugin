@@ -101,6 +101,9 @@ check("显示标题合并下划线空白", Home.displayTitle("雪中悍刀行__ 
 check("显示标题保留普通括注", Home.displayTitle("作品 (上卷) [修订版].pdf") == "作品 (上卷) [修订版]")
 check("标题清理不吃普通句点", Home.displayTitle("作品4.0.mobi") == "作品4.0")
 check("空标题有兜底", Home.displayTitle(nil) == "未命名书籍" and Home.displayTitle("   ") == "未命名书籍")
+local library_name, library_format = Home.libraryFilename("绍宋 (Z-Library).EPUB")
+check("书库保留原扩展名并标明格式", library_name == "绍宋.EPUB" and library_format == "EPUB")
+check("其他格式不重复附加扩展名", Home.libraryFilename("作品.azw3") == "作品.azw3")
 values.start_with = "last"
 Home.setAuto(true)
 check("启用首页切换文件管理器", values.start_with == "filemanager" and values[Home.AUTO])
@@ -483,7 +486,7 @@ local data = { source = "local", root = "/books", books = library_books, skipped
 buttons = {}; Home.show(plugin, "library", 1, data)
 page = Home.instance
 check("目录书目直接显示在书库主体", #page.library_rows > 0 and page.library_rows[1] == library_books[1]
-    and findText(page.content, "Book 01") ~= nil)
+    and findText(page.content, "Book 01.epub") ~= nil)
 check("书库不调度不可见首页时钟", scheduled[page.tick] == nil)
 check("书库按可用高度分页且不滚动", page.library_pages > 1 and page.cropping_widget == nil)
 local per_page = #page.library_rows
@@ -607,7 +610,7 @@ record_detail.close_callback()
 check("原生关闭按钮也返回统一记录列表", shown[#shown].title == "阅读记录" and #shown[#shown].record_items == 1)
 RecordLibrary.delete_local, RecordLibrary.delete_cloud = old_delete_local, old_delete_cloud
 UI:close(shown[#shown]); UI:close(record_detail)
-row = findRow(Home.instance.content, "Book 01")
+row = assert(findRow(Home.instance.content, "Book 01.epub"), "完整文件名对应的可点击书库行")
 row:onHomeRecord()
 check("书库点击本地书名直接阅读", opened == "/books/book-1.epub" and Home.instance == nil)
 buttons = {}; Home.show(plugin, "library", 1, data)

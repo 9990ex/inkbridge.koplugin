@@ -18,6 +18,14 @@ function Home.displayTitle(value)
     return title ~= "" and title or "未命名书籍"
 end
 
+-- 书库保留文件后缀；首页仍使用简洁书名，不把不同格式显示成同一个文件名。
+function Home.libraryFilename(value)
+    local title = Home.displayTitle(value)
+    local suffix = type(value) == "string" and value:match("(%.[%w]+)$")
+    if suffix and title:sub(-#suffix):lower() ~= suffix:lower() then title = title .. suffix end
+    return title, suffix and suffix:sub(2):upper() or nil
+end
+
 function Home.setAuto(enabled)
     if enabled then
         if not G_reader_settings:readSetting(Home.AUTO) then
@@ -119,9 +127,11 @@ function Home.show(plugin, view, history_page, library_data)
         if self.tick then UIManager:unschedule(self.tick) end
     end
     function page:onCloseWidget()
+        self.closing = true
         self:stopClock()
         if self.cancel_scan then self.cancel_scan() end
         if self.cancel_preview then self.cancel_preview() end
+        if self.cancel_download then self.cancel_download() end
         if Home.instance == self then Home.instance = nil end
     end
     function page:leave()
@@ -144,6 +154,7 @@ function Home.show(plugin, view, history_page, library_data)
     end
     function page:onSuspend()
         self:stopClock()
+        if self.cancel_download then self.cancel_download() end
         if self.cancel_preview and self.preview_running then
             self.cancel_preview()
             self.preview_cancelled, self.preview_running = true, false
@@ -352,6 +363,7 @@ function Home.show(plugin, view, history_page, library_data)
         UIManager:show(dialog)
     end
     local Library = require("inkbridge_library")
+    local Download = require("inkbridge_library_download")
     local library_options = view == "library" and Library.viewOptions()
     local library_entries
     local function rebuildLibrary()
@@ -393,8 +405,49 @@ function Home.show(plugin, view, history_page, library_data)
         } }
         UIManager:show(dialog)
     end
+    local function askDownload(book)
+        if book.file or Download.running then return end
+        local server = library_data.book_server
+        if not server or not Library.same_target(server, Library.target(plugin)) then
+            UIManager:show(InfoMessage:new{ text = "WebDAV 书库目标已变化，请刷新书目。", timeout = 6 })
+            return
+        end
+        local root = Download.root(plugin)
+        local confirm
+        confirm = ConfirmBox:new{ text = "下载《" .. Home.displayTitle(book.title) .. "》？\n\n保存到："
+            .. tostring(root or "未设置") .. "\n保留云端子目录；同名文件自动另存，不覆盖。",
+            ok_text = "下载", ok_callback = function()
+                UIManager:close(confirm)
+                if page.book_menu then UIManager:close(page.book_menu) end
+                local progress = InfoMessage:new{ text = "正在下载《" .. Home.displayTitle(book.title) .. "》…\n点击此提示取消。" }
+                progress.dismiss_callback = function()
+                    if page.cancel_download then page.cancel_download() end
+                end
+                UIManager:show(progress)
+                local completed = false
+                local cancel = Download.start(Library.client(plugin, server), book, root, function(ok, message)
+                    completed = true
+                    page.cancel_download = nil
+                    progress.dismiss_callback = nil
+                    UIManager:close(progress)
+                    if Home.instance ~= page or page.closing then return end
+                    UIManager:show(InfoMessage:new{ text = message, timeout = ok and 5 or 8 })
+                    if ok then rebuildLibrary() end
+                end, function()
+                    return Home.instance == page and not page.closing and Library.same_target(server, Library.target(plugin))
+                        and Download.root(plugin) == root
+                end)
+                if not completed then page.cancel_download = cancel end
+            end }
+        UIManager:show(confirm)
+    end
     local function showLibraryBook(book)
         local data, rows = library_data, {}
+        if book.remote then
+            rows[#rows + 1] = { text = book.file and "已下载 · 本机可读" or "未下载 · 仅云端", dim = true }
+            rows[#rows + 1] = { text = book.file and "已下载" or "下载书籍", icon = "move.down",
+                enabled = not book.file and not Download.running, callback = function() askDownload(book) end }
+        end
         if book.file then
             rows[#rows + 1] = { text = "打开书籍", callback = function()
                 UIManager:close(page.book_menu)
@@ -968,7 +1021,7 @@ function Home.show(plugin, view, history_page, library_data)
         page.home_region_height = quarter
     elseif view == "library" then
         local data = library_data
-        local row_size = library_options.density == "compact" and 60 or library_options.density == "large" and 104 or 76
+        local row_size = library_options.density == "compact" and 72 or library_options.density == "large" and 116 or 88
         local count = math.max(1, math.floor(body_height / px(row_size)))
         local pages = math.max(1, math.ceil(#library_entries / count))
         history_page = math.min(history_page, pages)
@@ -998,24 +1051,38 @@ function Home.show(plugin, view, history_page, library_data)
                         Material.icon("chevron.right", 20) } }, enterFolder)
                 page.library_rows[#page.library_rows + 1] = entry
             elseif book then
-                local state = string.format("本机记录 %d", #book.local_records)
+                local filename, format = Home.libraryFilename(book.title)
+                local state = (book.file and "已下载" or "未下载") .. " · " .. string.format("本机记录 %d", #book.local_records)
                     .. ((data.source == "webdav" or book.cloud_loaded) and (" · 云端记录 " .. #book.cloud_records)
                         or " · 云端未读取")
-                local text_width = width - px(100)
+                if format then state = format .. " · " .. state end
+                local downloadable = book.remote and not book.file
+                local action_width = px(downloadable and 96 or 48)
+                local text_width = width - action_width - px(52)
                 local book_text = VerticalGroup:new{ align = "left",
-                    text(Home.displayTitle(book.title), library_options.density == "compact" and 15 or 17,
-                        { bold = true, lines = 1, line_height = 0.15, width = text_width }), gap(5),
+                    text(filename, library_options.density == "compact" and 15 or 17,
+                        { bold = true, lines = 2, line_height = 0.15, width = text_width }), gap(5),
                     text(state, 11, { muted = true, lines = 1, width = text_width }) }
                 local body = HorizontalGroup:new{ align = "center", Material.icon("book.opened", 26),
                     HorizontalSpan:new{ width = px(12) }, book_text }
                 local open = recordRow(LeftContainer:new{
-                    dimen = Geom:new{ w = width - px(48), h = row_height - px(8) }, body }, function()
+                    dimen = Geom:new{ w = width - action_width, h = row_height - px(8) }, body }, function()
                         if book.file then openBook(book) else showLibraryBook(book) end
                     end)
                 local overflow = Material.button{ text = "⋮", width = px(48), height = px(48), size = 26,
                     show_parent = page, callback = function() showLibraryBook(book) end }
                 overflow.book_file, overflow.accessibility_label = book.file, "书籍操作"
-                row[#row + 1] = HorizontalGroup:new{ align = "center", open, overflow }
+                local actions = HorizontalGroup:new{ align = "center", open }
+                if downloadable then
+                    local download = Material.button{ text = "", icon = "move.down", width = px(48), height = px(48),
+                        enabled = not Download.running, show_parent = page, callback = function() askDownload(book) end }
+                    download.accessibility_label = "下载书籍"
+                    actions[#actions + 1] = download
+                    page.book_download = page.book_download or {}
+                    page.book_download[#page.book_download + 1] = download
+                end
+                actions[#actions + 1] = overflow
+                row[#row + 1] = actions
                 page.book_overflow = page.book_overflow or {}
                 page.book_overflow[#page.book_overflow + 1] = overflow
                 page.library_rows[#page.library_rows + 1] = book
@@ -1051,9 +1118,10 @@ function Home.show(plugin, view, history_page, library_data)
                 data.books = Library.localCatalog(result, History.load().books, nil, require("inkbridge_state").book_id)
                 data.folders = remote_books
             else
+                local bindings = Download.bindings(data.book_server, remote_books)
                 local merged = Library.catalog(require("readhistory").hist, History.load().books, result,
                     function(file) return require("libs/libkoreader-lfs").attributes(file, "mode") == "file" end,
-                    require("inkbridge_state").book_id, remote_books)
+                    require("inkbridge_state").book_id, remote_books, bindings)
                 data.books = {}
                 for _, book in ipairs(merged) do
                     if book.remote then data.books[#data.books + 1] = book end
@@ -1070,6 +1138,10 @@ function Home.show(plugin, view, history_page, library_data)
             UIManager:nextTick(function()
                 if Home.instance ~= page then return end
                 local client = Library.client(plugin, Library.target(plugin))
+                if client.server then
+                    data.book_server = {}
+                    for key, value in pairs(client.server) do data.book_server[key] = value end
+                end
                 client.sync_server = plugin.server
                 Library.scan(client, complete)
             end)
