@@ -29,13 +29,20 @@ end
 function Download.bindings(server, remote_books)
     local result, saved = {}, records()
     for _, remote in ipairs(remote_books or {}) do
+        local remote_size = remote.item and tonumber(remote.item.filesize)
+        local remote_modification = remote.item and tonumber(remote.item.modification)
         for _, row in ipairs(saved) do
             if type(row) == "table" and row.path == remote.path and same_origin(row.origin, server) then
-                local now = type(row.file) == "string" and identity(row.file)
-                if now and now.id == row.id and now.size == row.size
-                        and now.modification == row.modification and now.change == row.change
-                        and require("inkbridge_library").sameFormat(row.file, remote.title) then
-                    result[remote.path] = row.file
+                -- 旧绑定没有云端修改时间，仍可用书目大小和本地身份核对。
+                if (not remote_size or row.size == remote_size)
+                        and (not remote_modification or not row.remote_modification
+                            or row.remote_modification == remote_modification) then
+                    local now = type(row.file) == "string" and identity(row.file)
+                    if now and now.id == row.id and now.size == row.size
+                            and now.modification == row.modification and now.change == row.change
+                            and require("inkbridge_library").sameFormat(row.file, remote.title) then
+                        result[remote.path] = row.file
+                    end
                 end
                 break
             end
@@ -162,6 +169,7 @@ function Download.start(plugin, book, root, done, guard)
                     snapshot = identity(file)
                     if not snapshot then finish(false, "书籍已保存，但身份核验失败：" .. file) return end
                     snapshot.origin, snapshot.path = origin(server), remote.path
+                    snapshot.remote_modification = remote.item and tonumber(remote.item.modification)
                     local updated = {}
                     for _, row in ipairs(records()) do
                         if type(row) == "table" and not (row.path == remote.path and same_origin(row.origin, server)) then
@@ -172,6 +180,13 @@ function Download.start(plugin, book, root, done, guard)
                     local saved = pcall(G_reader_settings.saveSetting, G_reader_settings, Download.KEY, updated)
                     if not saved then finish(false, "书籍已保存，但下载标识保存失败：" .. file) return end
                     book.file, book.id = file, snapshot.id
+                    -- 未下载时可按名称暂挂记录，下载后只保留完整身份相符的记录。
+                    local cloud_records = {}
+                    for _, row in ipairs(book.cloud_records or {}) do
+                        if row.book_id == snapshot.id then cloud_records[#cloud_records + 1] = row end
+                    end
+                    book.cloud_records = cloud_records
+                    book.cloud_id = #cloud_records > 0 and snapshot.id or nil
                     finish(true, "已下载到：\n" .. file)
                 end)
                 if not handled then finish(false, "下载结果处理失败，请刷新书库核对。") end

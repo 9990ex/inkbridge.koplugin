@@ -4,15 +4,15 @@
 手动同步阅读位置。动手前请先读 [`DEVELOPMENT.md`](DEVELOPMENT.md)（含目录结构、验证方法、
 已修复清单、已知精度上限）。
 
-## 当前开发基线（2026-12-07，0.3.45 修复后）
+## 当前开发基线（2026-12-08，0.3.46 修复后）
 
-- 用户指定从 `releases/交付包/inkbridge.moon.koplugin-v0.3.44-alpha.zip` 继续开发，包内插件源码已原样导入。本工作区不再以 0.3.40 源码为基线；Git HEAD 尚未随导入更新。
-- 交付包不含测试。导入时旧 `home_spec.lua` 按隐藏扩展名的标题查找而失败，现已按完整文件名更新，并补齐三个下载 spec。当前版本 0.3.45-alpha；完整 WSL 回归 23 组、2624 断言通过，真实 WSL KOReader 七项下载/取消/书库检查通过；不是 Kindle 或安卓真机验证。
+- 用户指定的 `releases/交付包/inkbridge.moon.koplugin-v0.3.44-alpha.zip` 已随 0.3.45-alpha 提交 `2758ef3` 导入。该版修复下载超额写盘，更新完整文件名断言，并补齐三个下载 spec。
+- 当前版本 0.3.46-alpha，修复远端文件更新后仍显示旧下载标识，以及下载后仍显示其他版本的云端记录。
 - 完整导入收据、备份位置及验证边界见工作区根 `.opencode/inkbridge-handoff.md` 顶部。不要套用其他工作区的测试结论。
 
 ## 硬性要求
 
-1. **改任何 Lua 代码后必须跑完整回归测试**（2624 条断言，用桩替换 KOReader 的界面/网络模块，
+1. **改任何 Lua 代码后必须跑完整回归测试**（2630 条断言，用桩替换 KOReader 的界面/网络模块，
    **不需要设备**）：
 
    ```bash
@@ -23,7 +23,7 @@
     luajit tests/update_install_spec.lua  #  66 条  ZIP 拒绝、事务替换、失败恢复、Moon备份迁移及二次解压完整性
     luajit tests/fileio_spec.lua          #  51 条  临时写入、关闭失败、POSIX/Windows 替换、回滚及备份保护
     luajit tests/download_file_spec.lua   #  45 条  整书流式GET、超额即停、传输和写入失败、大小核验与关闭
-    luajit tests/library_download_spec.lua # 27 条  下载编排、来源绑定、取消超时、目标变化、同名与符号链接保护
+    luajit tests/library_download_spec.lua # 33 条  下载编排、来源绑定和远端更新、下载后记录身份、取消超时、同名与符号链接保护
     luajit tests/download_worker_spec.lua #  30 条  子进程轮询、取消超时、目标变化、异常与单次完成
      luajit tests/webdav_spec.lua          # 470 条  WebDAV 调度、配置隔离、重复请求保护、条件删除、跨书及迟到跳转守卫、同步预览与 UI 生命周期
      luajit tests/main_spec.lua            # 246 条  主流程、桥墨平级页签与顺序、设备名、状态页、更新流程、远端目标隔离、清理完整预检及手动彩屏开关

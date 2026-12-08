@@ -56,6 +56,11 @@ end
 local function tick() table.remove(ticks, 1)() end
 local function complete() local ok, message = worker.task(); worker.done(ok, message) end
 local plugin, book = setup()
+local matching_record = { book_id = id }
+local stale_id = string.rep("b", 32)
+book.cloud_id = stale_id
+book.cloud_records = { { book_id = stale_id }, matching_record }
+book.remote.item.modification = 100
 local cancel, result = begin(plugin, book)
 check("下载先让出UI再启动子进程", Download.running and not worker and #ticks == 1)
 tick(); complete()
@@ -64,6 +69,22 @@ check("完整下载发布后建立来源绑定", r[1] and book.file == "/local/t
     and Download.bindings(plugin.server, { book.remote })[book.remote.path] == book.file)
 check("来源绑定不保存密码", values[Download.KEY][1].origin.password == nil)
 check("成功后清理暂存和运行锁", not Download.running and not files["/local/.inkbridge-download-" .. os.time() .. "-1"])
+check("下载确定身份后只展示该版本的云端记录", book.cloud_id == id and #book.cloud_records == 1
+    and book.cloud_records[1] == matching_record)
+local function binding()
+    return Download.bindings(plugin.server, { book.remote })[book.remote.path]
+end
+book.remote.item.filesize = 4
+check("云端同路径文件大小变化使绑定失效", binding() == nil)
+book.remote.item.filesize, book.remote.item.modification = 3, 101
+check("云端同路径等大文件更新时间变化使绑定失效", binding() == nil)
+book.remote.item.modification = nil
+check("服务器未给修改时间时仍可按已有信息识别绑定", binding() == book.file)
+values[Download.KEY][1].remote_modification = nil
+book.remote.item.modification = 101
+check("旧绑定没有远端修改时间时仍可按已有信息识别", binding() == book.file)
+book.remote.item.filesize = nil
+check("服务器缺少大小和旧绑定缺少时间时保留既有绑定", binding() == book.file)
 files[book.file].size = 99
 check("本机文件变化使绑定失效", Download.bindings(plugin.server, { book.remote })[book.remote.path] == nil)
 
