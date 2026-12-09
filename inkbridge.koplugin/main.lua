@@ -494,7 +494,16 @@ function InkBridge:_sync(entry, mode, options)
 
     -- 历史记录是追加式文件，直接上传当前文件名即可。
     -- 只有 Cloud Storage 收到 provider 的 2xx 回调后才显示成功。
-    WebDAV.upload(client, history_path, function(upload_ok, upload_err)
+    local upload_started = os.time()
+    local upload_progress = InfoMessage:new{ text = "墨桥：正在上传阅读进度…" }
+    UIManager:show(upload_progress)
+    -- WebDAV provider 使用同步 HTTP；先让 KOReader 绘制提示，再进入上传调用。
+    UIManager:nextTick(function()
+      WebDAV.upload(client, history_path, function(upload_ok, upload_err)
+        UIManager:close(upload_progress)
+        local elapsed = math.max(0, os.time() - upload_started)
+        local elapsed_text = elapsed < 60 and (elapsed .. " 秒")
+            or (math.floor(elapsed / 60) .. " 分 " .. (elapsed % 60) .. " 秒")
         -- 无论成功失败都清掉本地暂存文件。它是每次上传新建的（文件名含秒级时间戳），
         -- 不清理会让设备设置目录无限增长。必须放在回调里：provider 要在这之后
         -- 才真正读完该文件；且回调只会触发一次（WebDAV.upload 内部有去重）。
@@ -517,17 +526,22 @@ function InkBridge:_sync(entry, mode, options)
             else
                 moon_note = "静读天下未同步（内部错误：" .. tostring(note) .. "）"
             end
-            show("墨桥：阅读进度上传成功。" .. (moon_note and ("\n" .. moon_note) or ""))
+            show("墨桥：阅读进度上传成功，用时 " .. elapsed_text .. "。"
+                .. (moon_note and ("\n" .. moon_note) or ""))
 
             -- 保留策略(见 _prune_history 的说明)。刻意放在 show **之后**,而且不参与
             -- 上面那句话:它是后台维护,不该让用户多等一次网络往返,
             -- 也不该改变"上传成功"这个结论(整段 pcall 包住)。
-            if target_unchanged() then
+            -- 关书路径必须尽快把控制权还给阅读器；历史清理会触发多轮
+            -- WebDAV 读取/删除，留给手动上传执行，避免提示关闭后继续卡住 UI。
+            if target_unchanged() and not (options and options.close_document) then
                 pcall(function() client:_prune_history(entry.book_id, history_name) end)
             end
         else
-            show("墨桥：阅读进度上传失败 —— " .. WebDAV.describe_error(upload_err))
+            show("墨桥：阅读进度上传失败，用时 " .. elapsed_text .. " —— "
+                .. WebDAV.describe_error(upload_err))
         end
+      end)
     end)
 end
 
@@ -1217,7 +1231,8 @@ function InkBridge:_auto_check_remote()
         for _, item in ipairs(records) do
             local device = self:_record_device(item.text)
             local t = tonumber(item.modification)
-            if device and t and (not newest[device] or t > newest[device].time) then
+            if device and device ~= self.device_label and t
+                    and (not newest[device] or t > newest[device].time) then
                 newest[device] = { source = device, time = t, url = item.url }
             end
         end
@@ -1287,7 +1302,7 @@ function InkBridge:_ask_remote_update(entry, updates)
     local parts = {}
     for _, u in ipairs(updates) do
         parts[#parts + 1] = string.format("%s（%s）", u.source,
-            WebDAV.human_age(os.time() - (tonumber(u.time) or 0)))
+            WebDAV.human_age(os.time() - (WebDAV.correct_provider_time(u.time) or 0)))
     end
     local newest = updates[1]
 

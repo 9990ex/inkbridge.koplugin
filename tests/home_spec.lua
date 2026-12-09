@@ -311,12 +311,12 @@ shown[#shown]:onClose()
 check("设置子菜单返回设置图标面板", shown[#shown].material and shown[#shown].title == "首页设置")
 UI:close(shown[#shown])
 check("退出事件关闭首页并让原生退出继续处理", page.onExit and page:onExit() == nil
-    and Home.instance == nil and scheduled[page.tick] == nil)
+    and Home.instance == nil and scheduled[page.tick] == nil and close_refresh == false)
 if Home.instance then page:leave() end
 Home.show(plugin)
 page = Home.instance
 check("重启事件关闭首页并让原生重启继续处理", page.onRestart and page:onRestart() == nil
-    and Home.instance == nil and scheduled[page.tick] == nil)
+    and Home.instance == nil and scheduled[page.tick] == nil and close_refresh == false)
 if Home.instance then page:leave() end
 buttons = {}
 Home.show(plugin)

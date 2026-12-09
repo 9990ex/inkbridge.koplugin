@@ -1456,6 +1456,8 @@ do
     eq("天", WebDAV.human_age(86400 * 3), "3 天前")
     eq("负数当未知", WebDAV.human_age(-1), "未知")
     eq("nil 当未知", WebDAV.human_age(nil), "未知")
+    eq("修正provider的GMT时区偏差", WebDAV.correct_provider_time(100, 8 * 3600), 28900)
+    eq("无效provider时间", WebDAV.correct_provider_time("bad", 8 * 3600), nil)
 end
 
 -- ── 列任意目录(静读天下的 .po 不在历史记录里,得单独列它那个目录) ──────────

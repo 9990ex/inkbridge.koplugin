@@ -134,12 +134,12 @@ function Home.show(plugin, view, history_page, library_data)
         if self.cancel_download then self.cancel_download() end
         if Home.instance == self then Home.instance = nil end
     end
-    function page:leave()
-        UIManager:close(self, "ui")
+    function page:leave(refresh_type)
+        UIManager:close(self, refresh_type == nil and "ui" or refresh_type)
     end
     -- 原生退出和重启会关闭文件管理器；首页也要退出窗口栈并清理任务。
-    page.onExit = page.leave
-    page.onRestart = page.leave
+    function page:onExit() self:leave(false) end
+    function page:onRestart() self:leave(false) end
     function page:onHomeBack()
         if view == "library" and library_data.directory
                 and require("inkbridge_library").viewOptions().mode == "folders" then

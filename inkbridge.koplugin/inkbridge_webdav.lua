@@ -1430,6 +1430,18 @@ function WebDAV.human_age(seconds)
     return tostring(math.floor(h / 24)) .. " 天前"
 end
 
+-- KOReader provider 把 WebDAV 的 GMT 时间按本地时间解析；转换回真实 Unix 秒，
+-- 供面向用户的相对时间显示使用。同步新旧判断仍保留 provider 原始值。
+function WebDAV.correct_provider_time(seconds, offset)
+    local value = tonumber(seconds)
+    if not value then return nil end
+    local correction = tonumber(offset)
+    if correction == nil then
+        correction = os.difftime(os.time(), os.time(os.date("!*t")))
+    end
+    return value + correction
+end
+
 -- 导出为测试钩子（下划线前缀表示非稳定接口，与 Syncery 的写法一致）。
 WebDAV._is_safe_remote_path  = is_safe_remote_path
 WebDAV._is_inkbridge_record  = is_inkbridge_record

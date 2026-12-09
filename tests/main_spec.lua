@@ -854,9 +854,11 @@ do
     WebDAV.upload = function(_, _, cb) cb(false, "upload failed") end
     plugin:_sync(entry, "upload")
     eq("上传失败不产生首页记录", cached, 0)
+    contains("上传失败提示包含本次耗时", shown[#shown].text, "用时")
     WebDAV.upload = function(_, _, cb) cb(true) end
     plugin:_sync(entry, "upload")
     eq("成功上传才采集首页正文", cached, 1)
+    contains("上传成功提示包含本次耗时", shown[#shown].text, "用时")
     eq("上传来源不冒充静读天下", source, "墨桥 · 本机上传")
     eq("上传回调传递原书文件快照", cached_file, "book.epub")
     eq("上传回调传递原书身份快照", cached_id, "deadbeef")
@@ -865,6 +867,14 @@ do
     plugin:_sync(entry, "upload", { close_document = true })
     eq("关书自动上传不触发 Moon+ 写回", cached, 1)
     eq("关书自动上传不触发 Moon+ 写回", moon_pushes, 1)
+
+    local close_pruned = 0
+    local close_plugin = new_plugin{
+        _staging_dir = function() return SETTINGS_DIR end,
+        _prune_history = function() close_pruned = close_pruned + 1 end,
+    }
+    close_plugin:_sync(entry, "upload", { close_document = true })
+    eq("关书自动上传不启动历史清理", close_pruned, 0)
 
     local pruned = 0
     local changing = new_plugin{
@@ -1134,14 +1144,19 @@ do
     local p = new_plugin()
     p._book_context = function() return entry end
     p._auto_check_moon = function() end
+    p.device_label = "kpw6"
     local offered
     p._ask_remote_update = function(_, _, updates) prompts = prompts + 1; offered = updates end
     local success, records = true, true
     WebDAV.list_history = function(_, _, cb)
-        cb(success, records and {{text="book-1201-120000-Phone.aaaaaaaa.InkBridge.txt", url="/sync/r", modification=remote_time}} or {})
+        cb(success, records and {
+            {text="book-1201-120000-kpw6.aaaaaaaa.InkBridge.txt", url="/sync/self", modification=remote_time},
+            {text="book-1201-120000-Phone.aaaaaaaa.InkBridge.txt", url="/sync/r", modification=remote_time},
+        } or {})
     end
     connected = true
     p:_auto_check_remote()
+    eq("当前设备记录不提示", prompts, 0)
     eq("首次读取建立设备基线", p:_get_seen(entry.book_id).Phone, 100)
     eq("首次读取不打扰", prompts, 0)
     p._auto_check_at = nil; remote_time = 200
