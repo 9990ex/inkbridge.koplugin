@@ -3,7 +3,7 @@
 
 结构(KOReader 解压后得到 inkbridge.koplugin/ 目录):
     LICENSE                       (GPL-3.0 全文)
-    inkbridge.koplugin/           (README.md / _meta.lua / *.lua)
+    inkbridge.koplugin/           (插件文件及 THIRD_PARTY_NOTICES.md，排除 README.md)
 
 命名有两层,别混:
     包内目录  `inkbridge.koplugin/`  —— **KOReader 靠它认插件**,永远不能改。
@@ -53,7 +53,7 @@ def collect():
     items = [("LICENSE", LICENSE)]
     items.append((PLUGIN_NAME + "/", None))  # 目录项
     for f in sorted(PLUGIN_DIR.iterdir(), key=lambda p: p.name):
-        if f.is_file():
+        if f.is_file() and f.name != "README.md":
             items.append((f"{PLUGIN_NAME}/{f.name}", f))
     return items
 

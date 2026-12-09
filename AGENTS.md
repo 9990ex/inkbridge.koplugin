@@ -7,7 +7,7 @@
 ## 当前开发基线（2026-12-08，0.3.46 修复后）
 
 - 用户指定的 `releases/交付包/inkbridge.moon.koplugin-v0.3.44-alpha.zip` 已随 0.3.45-alpha 提交 `2758ef3` 导入。该版修复下载超额写盘，更新完整文件名断言，并补齐三个下载 spec。
-- 当前版本 0.3.46-alpha，修复远端文件更新后仍显示旧下载标识，以及下载后仍显示其他版本的云端记录。
+- 当前版本 0.3.47-alpha，修复墨桥首页无法随 KOReader 原生 Exit/Restart 事件关闭的问题；同时包含 0.3.46 的书库下载标识和云端记录修复。
 - 完整导入收据、备份位置及验证边界见工作区根 `.opencode/inkbridge-handoff.md` 顶部。不要套用其他工作区的测试结论。
 
 ## 硬性要求
@@ -30,7 +30,7 @@
    luajit tests/menu_spec.lua            #  33 条  原生下拉圆形图标、透明背景、间距、去除黑色反馈、动作委托、页签隔离、窄屏与DPI、配置刷新、子菜单返回
    luajit tests/rebuild_spec.lua         # 125 条  正文保留、章节识别与误判防护、卷层级、脚本内容、spine、打包回读、失败清理、取消、新副本身份、实际进度与节流
    luajit tests/state_spec.lua           #  84 条  位置记录、共享文件模块写入、首页章节不进入同步载荷
-    luajit tests/home_spec.lua            # 197 条  首页书库对齐、完整文件名和格式、统一记录卡片、章节摘要、逐条确认删除、关闭返回、元信息入口、分页与生命周期
+    luajit tests/home_spec.lua            # 199 条  首页书库对齐、完整文件名和格式、统一记录卡片、章节摘要、逐条确认删除、关闭返回、元信息入口、分页与生命周期
       luajit tests/home_sync_spec.lua       #  64 条  首页只读补全、完整身份、限量、去重、离线、超时后队列取消、强ETag批删、目标变化、异常恢复及大量历史让出UI
      luajit tests/library_spec.lua         #  54 条  本地及WebDAV递归扫描、服务器身份、目标变化、文件夹层级、排序及逐条删除守卫
    luajit tests/calendar_spec.lua        #  23 条  离线农历、公农历对照、闰月、非法日期及支持边界

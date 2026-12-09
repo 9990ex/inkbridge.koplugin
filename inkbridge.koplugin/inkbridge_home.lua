@@ -137,6 +137,9 @@ function Home.show(plugin, view, history_page, library_data)
     function page:leave()
         UIManager:close(self, "ui")
     end
+    -- 原生退出和重启会关闭文件管理器；首页也要退出窗口栈并清理任务。
+    page.onExit = page.leave
+    page.onRestart = page.leave
     function page:onHomeBack()
         if view == "library" and library_data.directory
                 and require("inkbridge_library").viewOptions().mode == "folders" then
