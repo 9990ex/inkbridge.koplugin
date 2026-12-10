@@ -98,5 +98,89 @@ check("真实回读为新内容", file:read("*a") == "second")
 file:close()
 os.remove(path)
 
+-- 模拟 Android 共享存储：renameat2/硬链接不可用，独占复制不覆盖且失败清理。
+local real_ffi = require("ffi")
+for _, kind in ipairs({ "success", "short", "exists", "open", "read", "write", "zero", "close", "source_close", "cleanup", "link_exists", "link_eacces", "atomic" }) do
+    local files = { stage = string.rep("abc", 50000) }
+    local opened, writes, removed_target, read_size, position, errno = 0, 0, false, 0, 1, 95
+    if kind == "exists" or kind == "link_exists" then files.target = "原文件" end
+    package.loaded["ffi"] = {
+        cdef = function() end, cast = real_ffi.cast, errno = function() return errno end,
+        C = {
+            syscall = function()
+                if kind == "atomic" then files.target, files.stage = files.stage, nil; return 0 end
+                errno = 95; return -1
+            end,
+            link = function() errno = kind == "link_exists" and 17 or kind == "link_eacces" and 13 or 1; return -1 end,
+            open = function(_, flags, mode)
+                check("独占创建且权限0600 " .. kind, flags == 193 and tonumber(mode) == 384)
+                opened = opened + 1
+                if files.target or kind == "open" then errno = files.target and 17 or 13; return -1 end
+                files.target = ""; return 9
+            end,
+            write = function(_, pointer, count)
+                writes = writes + 1
+                if kind == "write" or kind == "cleanup" then return -1 end
+                if kind == "zero" then return 0 end
+                local n = kind == "short" and math.min(4096, count) or count
+                files.target = files.target .. real_ffi.string(pointer, n)
+                return n
+            end,
+            close = function() return kind == "close" and -1 or 0 end,
+        },
+    }
+    io.open = function(_, mode)
+        assert(mode == "rb")
+        return { read = function(_, n)
+            read_size = math.max(read_size, n)
+            if kind == "read" then return nil, "read error" end
+            if position > #files.stage then return nil end
+            local chunk = files.stage:sub(position, position + n - 1)
+            position = position + #chunk
+            return chunk
+        end, close = function() return kind ~= "source_close" end }
+    end
+    os.remove = function(name)
+        if name == "target" then removed_target = true end
+        if kind == "cleanup" and name == "target" then return nil end
+        files[name] = nil; return true
+    end
+    local ok, err = FileIO.publish_new("stage", "target")
+    if kind == "success" or kind == "short" or kind == "atomic" or kind == "link_eacces" then
+        check("发布完整内容 " .. kind, ok and files.target == string.rep("abc", 50000) and not files.stage)
+        if kind ~= "atomic" then check("复制使用64KB上限 " .. kind, read_size == 65536) end
+    elseif kind == "exists" or kind == "link_exists" then
+        check("已有目标不覆盖或删除 " .. kind, not ok and files.target == "原文件" and not removed_target and writes == 0)
+    elseif kind == "open" then
+        check("创建失败不删其他文件", not ok and not removed_target and writes == 0)
+    elseif kind == "cleanup" then
+        check("清理失败明确报告路径", not ok and files.stage and err:find("target", 1, true))
+    else
+        check("失败删除本次半成品并保留暂存 " .. kind, not ok and not files.target and files.stage and removed_target)
+    end
+end
+package.loaded["ffi"] = real_ffi
+io.open, os.rename, os.remove, jit = original_open, original_rename, original_remove, original_jit
+
+-- 强制走兼容分支，但使用真实 libc 验证可变参数、权限与短块复制。
+local source_path, target_path = "fileio-copy-source-spec", "fileio-copy-target-spec"
+local payload = string.rep("copy", 40000)
+assert(FileIO.write(source_path, payload))
+package.loaded["ffi"] = { cdef = real_ffi.cdef, cast = real_ffi.cast,
+    errno = function() return 95 end,
+    C = setmetatable({ syscall = function() return -1 end, link = function() return -1 end },
+        { __index = real_ffi.C }) }
+check("真实独占复制成功", FileIO.publish_new(source_path, target_path))
+local copied = assert(io.open(target_path, "rb"))
+check("真实复制多块内容一致", copied:read("*a") == payload)
+copied:close()
+assert(FileIO.write(source_path, "不得覆盖"))
+check("真实独占创建拒绝已有目标", not FileIO.publish_new(source_path, target_path))
+copied = assert(io.open(target_path, "rb"))
+check("真实拒绝后原目标完整", copied:read("*a") == payload)
+copied:close()
+os.remove(source_path); os.remove(target_path)
+package.loaded["ffi"] = real_ffi
+
 print(string.format("合计：%d 通过，%d 失败", passed, failed))
 os.exit(failed == 0 and 0 or 1)

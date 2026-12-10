@@ -504,6 +504,7 @@ function InkBridge:_sync(entry, mode, options)
         local elapsed = math.max(0, os.time() - upload_started)
         local elapsed_text = elapsed < 60 and (elapsed .. " 秒")
             or (math.floor(elapsed / 60) .. " 分 " .. (elapsed % 60) .. " 秒")
+        local elapsed_note = elapsed > 0 and ("，用时 " .. elapsed_text) or ""
         -- 无论成功失败都清掉本地暂存文件。它是每次上传新建的（文件名含秒级时间戳），
         -- 不清理会让设备设置目录无限增长。必须放在回调里：provider 要在这之后
         -- 才真正读完该文件；且回调只会触发一次（WebDAV.upload 内部有去重）。
@@ -526,7 +527,7 @@ function InkBridge:_sync(entry, mode, options)
             else
                 moon_note = "静读天下未同步（内部错误：" .. tostring(note) .. "）"
             end
-            show("墨桥：阅读进度上传成功，用时 " .. elapsed_text .. "。"
+            show("墨桥：阅读进度上传成功" .. elapsed_note .. "。"
                 .. (moon_note and ("\n" .. moon_note) or ""))
 
             -- 保留策略(见 _prune_history 的说明)。刻意放在 show **之后**,而且不参与
@@ -538,7 +539,7 @@ function InkBridge:_sync(entry, mode, options)
                 pcall(function() client:_prune_history(entry.book_id, history_name) end)
             end
         else
-            show("墨桥：阅读进度上传失败，用时 " .. elapsed_text .. " —— "
+            show("墨桥：阅读进度上传失败" .. elapsed_note .. " —— "
                 .. WebDAV.describe_error(upload_err))
         end
       end)

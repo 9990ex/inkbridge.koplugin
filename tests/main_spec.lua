@@ -838,6 +838,8 @@ do
     local old_observe, old_write, old_upload = History.observe, State.write_file, WebDAV.upload
     local Moonsync = require("inkbridge_moonsync")
     local old_auto = Moonsync.auto_push
+    local old_time = os.time
+    os.time = function() return 1000 end
     local cached, source, cached_file, cached_id, moon_pushes = 0, nil, nil, nil, 0
     History.observe = function(_, entry, from, file, book_id)
         cached = cached + 1
@@ -854,11 +856,11 @@ do
     WebDAV.upload = function(_, _, cb) cb(false, "upload failed") end
     plugin:_sync(entry, "upload")
     eq("上传失败不产生首页记录", cached, 0)
-    contains("上传失败提示包含本次耗时", shown[#shown].text, "用时")
+    check("零秒上传失败省略耗时", not shown[#shown].text:find("用时", 1, true))
     WebDAV.upload = function(_, _, cb) cb(true) end
     plugin:_sync(entry, "upload")
     eq("成功上传才采集首页正文", cached, 1)
-    contains("上传成功提示包含本次耗时", shown[#shown].text, "用时")
+    check("零秒上传成功省略耗时", not shown[#shown].text:find("用时", 1, true))
     eq("上传来源不冒充静读天下", source, "墨桥 · 本机上传")
     eq("上传回调传递原书文件快照", cached_file, "book.epub")
     eq("上传回调传递原书身份快照", cached_id, "deadbeef")
@@ -867,6 +869,15 @@ do
     plugin:_sync(entry, "upload", { close_document = true })
     eq("关书自动上传不触发 Moon+ 写回", cached, 1)
     eq("关书自动上传不触发 Moon+ 写回", moon_pushes, 1)
+    check("关书零秒上传省略耗时", not shown[#shown].text:find("用时", 1, true))
+    WebDAV.upload = function(_, _, cb)
+        os.time = function() return 1002 end
+        cb(true)
+    end
+    plugin:_sync(entry, "upload", { close_document = true })
+    contains("非零上传耗时仍显示", shown[#shown].text, "用时 2 秒")
+    os.time = old_time
+    WebDAV.upload = function(_, _, cb) cb(true) end
 
     local close_pruned = 0
     local close_plugin = new_plugin{

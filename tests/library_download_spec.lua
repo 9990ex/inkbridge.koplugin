@@ -22,8 +22,9 @@ package.loaded["inkbridge_webdav"] = {
     _is_safe_remote_path = function(path)
         return type(path) == "string" and not path:find("..", 1, true) and not path:find("\\", 1, true)
     end,
-    download_file = function(_, _, path, done)
+    download_file = function(_, _, path, done, options)
         files[path] = { mode = "file", size = 3, modification = 1, change = 1 }
+        if options.progress then options.progress(3, options.size) end
         done(true)
     end,
 }
@@ -31,8 +32,8 @@ package.loaded["inkbridge_fileio"] = { publish_new = function(stage, path)
     if fail_publish or files[path] then return false end
     files[path], files[stage] = files[stage], nil; return true
 end }
-package.loaded["inkbridge_download_worker"] = { start = function(task, done)
-    worker = { task = task, done = done }
+package.loaded["inkbridge_download_worker"] = { start = function(task, done, options)
+    worker = { task = task, done = done, options = options }
     return function() worker.cancelled = true end
 end }
 local original_remove = os.remove
@@ -124,6 +125,17 @@ check("拒绝书库之外路径", not result()[1] and #ticks == 0)
 plugin, book = setup(); connected = false
 cancel, result = begin(plugin, book)
 check("离线不启动下载", not result()[1] and #ticks == 0)
+plugin, book = setup()
+local received = {}
+Download.start(plugin, book, "/local", function() end, nil,
+    function(bytes, total) received[#received + 1] = { bytes, total } end)
+tick()
+check("下载编排提供暂存路径及总大小", worker.options.stage_path:find("book.part", 1, true) and worker.options.total_bytes == 3)
+worker.task(worker.options.progress)
+check("Android进度从sink传到弹窗", #received == 1 and received[1][1] == 3 and received[1][2] == 3)
+worker.done(true)
+worker.options.progress(3, 3)
+check("完成后忽略迟到进度", #received == 1)
 os.remove = original_remove
 print(string.format("合计：%d 通过，%d 失败", passed, failed))
 os.exit(failed == 0 and 0 or 1)

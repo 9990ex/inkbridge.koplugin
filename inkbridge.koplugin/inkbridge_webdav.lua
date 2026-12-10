@@ -456,6 +456,7 @@ function WebDAV.download_file(plugin, remote_path, path, callback, options)
         local bytes, write_failed, size_exceeded = 0, false, false
         local expected = tonumber(options.size)
         local time = require("ui/time")
+        local last_progress = time.now()
         local deadline = options.deadline or (time.now() + time.s(tonumber(options.timeout) or 300))
         local socketutil = require("socketutil")
         local safe, transferred, code, headers = pcall(function()
@@ -475,6 +476,14 @@ function WebDAV.download_file(plugin, remote_path, path, callback, options)
                         end
                         if not file:write(chunk) then write_failed = true; return nil, "local write failed" end
                         bytes = bytes + #chunk
+                        local now = time.now()
+                        if options.progress and now - last_progress >= time.s(1) then
+                            last_progress = now
+                            options.progress(bytes, expected)
+                        elseif options.flush_progress and now - last_progress >= time.s(1) then
+                            last_progress = now
+                            file:flush()
+                        end
                     end
                     return 1
                 end,

@@ -68,7 +68,14 @@ function archiver.Reader:new()
 end
 local mtime = 1
 local lfs = { attributes = function() return { mode = "file", size = 100, modification = mtime } end }
-local UI = { nextTick = function(_, fn) queue[#queue + 1] = fn end }
+local delays = {}
+local UI = {
+    nextTick = function(_, fn) queue[#queue + 1] = fn; delays[#delays + 1] = 0 end,
+    scheduleIn = function(_, delay, fn) queue[#queue + 1] = fn; delays[#delays + 1] = delay end,
+    unschedule = function(_, fn)
+        for i = #queue, 1, -1 do if queue[i] == fn then table.remove(queue, i) end end
+    end,
+}
 local id = "0123456789abcdef0123456789abcdef"
 local book = { file = "sample.epub", book_id = id, records = { { text = "原书唯一命中" } } }
 local deps = { UI = UI, lfs = lfs, Archiver = archiver, identify = function() return id end }
@@ -78,13 +85,17 @@ Preview.start(book, function(...) completed = { ... } end, deps)
 check("先显示页面再异步读取原书", opened == 0 and completed == nil)
 table.remove(queue, 1)()
 check("处理一份正文后让出UI", opened == 1 and completed == nil and #queue == 1)
+check("首批和续批都保留输入轮询间隔，避免nextTick耗尽整书", #delays == 2
+    and delays[1] >= 0.01 and delays[2] >= 0.01)
 drain()
 check("真实归档读取完成返回章节和选段", completed and completed[1]
     and completed[2][1].chapter == "第一章 起点" and completed[2][1].excerpt:find("更多后续文字", 1, true))
 check("完成后关闭归档且返回文件指纹", closed == 1 and completed[3] == Preview.stamp(book.file, lfs))
 completed = nil
 local cancel = Preview.start(book, function(...) completed = { ... } end, deps)
-table.remove(queue, 1)(); cancel(); drain()
+table.remove(queue, 1)(); cancel()
+check("离开页面立即移除尚未执行的预览批次", #queue == 0)
+drain()
 check("离开页面中止解析并关闭归档", completed == nil and closed == 2)
 Preview.start(book, function(...) completed = { ... } end, deps)
 table.remove(queue, 1)(); mtime = 2; drain()

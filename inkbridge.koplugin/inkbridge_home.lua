@@ -1,6 +1,29 @@
 -- 正在阅读与目录书库；完整同步记录按需展开。
 -- 不复制 SimpleUI/ZenOS 的全局补丁，不接管阅读器排版或同步算法。
 local Home = { AUTO = "inkbridge_home_auto", PREVIOUS = "inkbridge_home_previous_start" }
+Home.LAYOUT = "inkbridge_home_layout"
+local profiles = {
+    compact = { padding = 12, gap = 4, inset = 10, navigation = 52, button = 48, header = 128 },
+    normal = { padding = 16, gap = 8, inset = 12, navigation = 56, button = 48, header = 144 },
+    large = { padding = 24, gap = 12, inset = 16, navigation = 64, button = 56, header = 164 },
+}
+function Home.layoutOptions()
+    local saved = G_reader_settings:readSetting(Home.LAYOUT)
+    saved = type(saved) == "table" and saved or {}
+    local order, seen = {}, {}
+    for _, key in ipairs(type(saved.order) == "table" and saved.order or {}) do
+        if (key == "clock" or key == "latest" or key == "older") and not seen[key] then
+            order[#order + 1], seen[key] = key, true
+        end
+    end
+    for _, key in ipairs({ "clock", "latest", "older" }) do
+        if not seen[key] then order[#order + 1] = key end
+    end
+    return { density = profiles[saved.density] and saved.density or "normal", order = order }
+end
+function Home.setLayout(density, order)
+    G_reader_settings:saveSetting(Home.LAYOUT, { density = density, order = order })
+end
 
 -- 只清理展示名称；原始文件路径、书籍身份与缓存内容始终不变。
 function Home.displayTitle(value)
@@ -111,10 +134,12 @@ function Home.show(plugin, view, history_page, library_data)
     local Blitbuffer = require("ffi/blitbuffer")
     local W, H = Screen:getWidth(), Screen:getHeight()
     local function px(n) return Screen:scaleBySize(n) end
-    local pad = px(24)
+    local layout = Home.layoutOptions()
+    local profile = profiles[layout.density]
+    local pad = px(profile.padding)
     local width = W - 2 * pad
-    local navigation_height = px(Material.navigation_height or 96)
-    local navigation_button_height = px(Material.navigation_button_height or 88)
+    local navigation_height = px(profile.navigation)
+    local navigation_button_height = px(profile.button)
     local button_height = px(Material.button_height or 48)
     local content_width = width
     local Page = InputContainer:extend{ name = "inkbridge_home", covers_fullscreen = true }
@@ -223,7 +248,7 @@ function Home.show(plugin, view, history_page, library_data)
     end
 
     local muted = Blitbuffer.COLOR_DARK_GRAY
-    local function gap(n) return VerticalSpan:new{ width = px(n) } end
+    local function gap(n) return VerticalSpan:new{ width = px(n * profile.gap / 8) } end
     local function rule(heavy, rule_width)
         return LineWidget:new{
             dimen = Geom:new{ w = rule_width or content_width, h = math.max(1, px(heavy and 2 or 1)) },
@@ -263,9 +288,9 @@ function Home.show(plugin, view, history_page, library_data)
     local lunar_date = TextWidget:new{ text = require("inkbridge_calendar").format(),
         face = Font:getFace("cfont", 14), width = date_width }
     local clock = TextWidget:new{ text = os.date("%H:%M"),
-        face = Font:getFace("cfont", W < H and 60 or 42),
+        face = Font:getFace("cfont", layout.density == "compact" and 34 or 42),
         max_width = width - date_width, padding = 0 }
-    local header
+    local header, clock_region
     page.tick = function()
         page:stopClock()
         if view == "library" then return end
@@ -273,7 +298,7 @@ function Home.show(plugin, view, history_page, library_data)
         date_line:setText(os.date("%Y / %m / %d"))
         weekday:setText(weekdays[tonumber(os.date("%w")) + 1])
         lunar_date:setText(require("inkbridge_calendar").format())
-        UIManager:setDirty(page, "ui", header and header.dimen or clock.dimen)
+        UIManager:setDirty(page, "ui", clock_region and clock_region.dimen or header and header.dimen or clock.dimen)
         UIManager:scheduleIn(60 - tonumber(os.date("%S")), page.tick)
     end
 
@@ -368,6 +393,12 @@ function Home.show(plugin, view, history_page, library_data)
     local Library = require("inkbridge_library")
     local Download = require("inkbridge_library_download")
     local library_options = view == "library" and Library.viewOptions()
+    if library_options then
+        local saved_view = G_reader_settings:readSetting(Library.VIEW_KEY)
+        if type(saved_view) ~= "table" or saved_view.density == nil then
+            library_options.density = layout.density
+        end
+    end
     local library_entries
     local function rebuildLibrary()
         page:leave()
@@ -422,24 +453,22 @@ function Home.show(plugin, view, history_page, library_data)
             ok_text = "下载", ok_callback = function()
                 UIManager:close(confirm)
                 if page.book_menu then UIManager:close(page.book_menu) end
-                local progress = InfoMessage:new{ text = "正在下载《" .. Home.displayTitle(book.title) .. "》…\n点击此提示取消。" }
-                progress.dismiss_callback = function()
+                local update_progress, close_progress = require("inkbridge_download_progress").show(
+                    Home.displayTitle(book.title), book.remote.item and book.remote.item.filesize, function()
                     if page.cancel_download then page.cancel_download() end
-                end
-                UIManager:show(progress)
+                end)
                 local completed = false
                 local cancel = Download.start(Library.client(plugin, server), book, root, function(ok, message)
                     completed = true
                     page.cancel_download = nil
-                    progress.dismiss_callback = nil
-                    UIManager:close(progress)
+                    close_progress()
                     if Home.instance ~= page or page.closing then return end
                     UIManager:show(InfoMessage:new{ text = message, timeout = ok and 5 or 8 })
                     if ok then rebuildLibrary() end
                 end, function()
                     return Home.instance == page and not page.closing and Library.same_target(server, Library.target(plugin))
                         and Download.root(plugin) == root
-                end)
+                end, update_progress)
                 if not completed then page.cancel_download = cancel end
             end }
         UIManager:show(confirm)
@@ -734,7 +763,7 @@ function Home.show(plugin, view, history_page, library_data)
         section.record_rows = {}
         page.book_sections = { section }
         local title = b and Home.displayTitle(b.title) or "暂无正在阅读的书籍"
-        local inset = px(16)
+        local inset = px(profile.inset)
         local border = px(1)
         local inner_width = width - 2 * (inset + border)
         local inner_height = quarter - px(12) - 2 * (inset + border)
@@ -781,10 +810,10 @@ function Home.show(plugin, view, history_page, library_data)
             recordCell(2, older_height), gap(12), recordCell(3, older_height) }
         local second = TopContainer:new{ dimen = Geom:new{ w = width, h = quarter },
             Material.card(TopContainer:new{ dimen = Geom:new{ w = inner_width, h = inner_height }, part_two },
-                { padding = 16, outline = true }) }
+                { padding = profile.inset, outline = true }) }
         local third = TopContainer:new{ dimen = Geom:new{ w = width, h = quarter },
             Material.card(TopContainer:new{ dimen = Geom:new{ w = inner_width, h = inner_height }, part_three },
-                { padding = 16, outline = true }) }
+                { padding = profile.inset, outline = true }) }
         section[#section + 1], section[#section + 2] = second, third
         section:resetLayout()
         content[#content + 1] = section
@@ -849,6 +878,45 @@ function Home.show(plugin, view, history_page, library_data)
         end
     end
 
+    local function layoutSettings()
+        page:stopClock()
+        local function apply(density, order, update_list)
+            Home.setLayout(density, order)
+            if update_list then Library.setViewOption("density", density) end
+            page:leave()
+            Home.show(plugin, view, history_page, library_data)
+        end
+        local labels = { clock = "时间与日期", latest = "最近阅读", older = "较早记录" }
+        local dialog
+        local rows = {}
+        for _, choice in ipairs({ { "compact", "紧凑" }, { "normal", "标准" }, { "large", "宽松" } }) do
+            local density = choice[1]
+            rows[#rows + 1] = {{ text = choice[2], selected = layout.density == density,
+                callback = function() UIManager:close(dialog); apply(density, layout.order, true) end }}
+        end
+        for index = 1, #layout.order - 1 do
+            local position = index
+            rows[#rows + 1] = {{ text = labels[layout.order[index + 1]] .. "上移", icon = "chevron.up",
+                callback = function()
+                    local order = { unpack(layout.order) }
+                    order[position], order[position + 1] = order[position + 1], order[position]
+                    UIManager:close(dialog)
+                    apply(layout.density, order)
+                end }}
+        end
+        rows[#rows + 1] = {{ text = "恢复默认", callback = function()
+            UIManager:close(dialog); apply("normal", { "clock", "latest", "older" }, true)
+        end }}
+        rows[#rows + 1] = {{ text = "返回", callback = function() UIManager:close(dialog) end }}
+        dialog = ButtonDialog:new{ title = "界面布局", buttons = rows,
+            subtitle = "密度应用于首页和书库；模块顺序仅应用于首页。" }
+        local original_close = dialog.onCloseWidget
+        function dialog:onCloseWidget()
+            if original_close then original_close(self) end
+            if Home.instance == page then page.tick() end
+        end
+        UIManager:show(dialog)
+    end
     local function settings()
         page:stopClock()
         local dialog
@@ -873,6 +941,9 @@ function Home.show(plugin, view, history_page, library_data)
                     page:stopClock()
                     Material.showMenu("同步设置", function() return plugin:_advanced_menu() end,
                         function() if Home.instance == page then settings() end end)
+                end }},
+                {{ text = "界面布局", icon = "appbar.pageview", callback = function()
+                    UIManager:close(dialog); layoutSettings()
                 end }},
                 {{ text = "说明", callback = function()
                     UIManager:show(InfoMessage:new{ text = "书库默认读取本地文件夹，可在顶部切换 WebDAV；两种目录分别保存。扫描含最多五层子目录，本地浏览无需联网。点击书名直接阅读，点击记录查看书籍详情；云端记录需手动读取，删除只针对选中的单条记录。\n正在阅读页提供最近一本书的快捷入口。\n静读天下仅保留当前进度，未采集的历史无法凭空恢复。点击摘录需全文唯一命中并确认。" })
@@ -903,7 +974,7 @@ function Home.show(plugin, view, history_page, library_data)
         local item_width = i == 3 and width - 2 * nav_width - 2 * nav_gap or nav_width
         nav_buttons[#nav_buttons + 1] = Material.button{ text = item[1], callback = item[2],
             icon = ({ "book.opened", "appbar.filebrowser", "appbar.settings" })[i],
-            width = item_width, height = navigation_button_height, selected = selected, stacked = true,
+            width = item_width, height = navigation_button_height, selected = selected, stacked = false,
             size = 13, show_parent = page }
         if i < 3 then nav_buttons[#nav_buttons + 1] = HorizontalSpan:new{ width = px(8) } end
     end
@@ -912,7 +983,7 @@ function Home.show(plugin, view, history_page, library_data)
     page.navigation = nav_base
     page.layout_metrics = { padding = pad, width = width, navigation_height = navigation_height,
         navigation_y = H - pad - navigation_height, button_height = button_height,
-        navigation_button_height = navigation_button_height }
+        navigation_button_height = navigation_button_height, density = layout.density }
     local library_pager
     if view == "library" then
         library_pager = text("1 / 1", 13, { width = math.floor(width / 3), lines = 1, align = "center" })
@@ -975,14 +1046,15 @@ function Home.show(plugin, view, history_page, library_data)
         views[#views + 1] = action("列表调整", adjustLibraryList,
             { width = width - 2 * third, align = "center", size = 13, icon = "appbar.pageview", padding = 8 })
         header = VerticalGroup:new{ align = "left",
-            spread(text("书库", 28, { bold = true, lines = 1, width = width - px(56) }),
+            spread(text("书库", 22, { bold = true, lines = 1, width = width - px(56) }),
                 Material.button{ text = "", icon = "appbar.menu", width = px(48), height = px(48), show_parent = page,
                     callback = function() Material.showMenu("书库选项", {
                         { text = "选择目录", icon = "appbar.filebrowser", callback = chooseLibraryFolder },
-                        { text = "列表调整", icon = "appbar.pageview", callback = adjustLibraryList },
+                         { text = "列表调整", icon = "appbar.pageview", callback = adjustLibraryList },
+                         { text = "界面布局", icon = "appbar.pageview", callback = layoutSettings },
                         { text = "刷新书目", icon = "cre.render.reload", callback = function() openLibrary(data.source) end },
                     }) end }), gap(12), source_bar, gap(4), views, gap(4),
-            text(data.root and ("/" .. data.directory) or
+            text(data.root and tostring(data.directory) or
                 (data.source == "local" and "请选择本地书籍文件夹" or "请选择 WebDAV 书籍目录"),
                 12, { muted = true, lines = 1 }),
             text(data.loading and "正在扫描书目…" or (string.format("%d 本书", #data.books)
@@ -1006,32 +1078,44 @@ function Home.show(plugin, view, history_page, library_data)
     local body_height = H - 2 * pad - header:getSize().h - nav:getSize().h
     if view == "reading" then
         local available = H - 2 * pad
-        local quarter = math.floor((available - navigation_height) / 3)
-        local header_height = available - navigation_height - 2 * quarter
+        local header_height = math.min(px(profile.header), math.floor((available - navigation_height) / 3))
+        local quarter = math.floor((available - navigation_height - header_height) / 2)
         local heading = spread(text("墨桥", 28,
             { bold = true, width = math.floor(width / 2) }), action("刷新记录", refresh,
                 { size = 13, icon = "cre.render.reload", padding = 2 }), width)
         local heading_height = heading:getSize().h
         header = TopContainer:new{ dimen = Geom:new{ w = width, h = header_height },
             VerticalGroup:new{ align = "left", heading,
-            CenterContainer:new{ dimen = Geom:new{ w = width, h = header_height - heading_height },
+            CenterContainer:new{ dimen = Geom:new{ w = width, h = math.max(0, header_height - heading_height) },
                 HorizontalGroup:new{ align = "center",
                     LeftContainer:new{ dimen = Geom:new{ w = width - date_width, h = clock:getSize().h }, clock },
                     VerticalGroup:new{ align = "left", date_line, gap(5), weekday, gap(5), lunar_date } } },
         } }
         local second, third = fillReadingQuarters(quarter)
         page.home_regions = { header, second, third, nav }
+        clock_region = header
+        local regions = { clock = header, latest = second, older = third }
+        local ordered = VerticalGroup:new{ align = "left" }
+        for _, key in ipairs(layout.order) do ordered[#ordered + 1] = regions[key] end
+        header = VerticalGroup:new{ align = "left" }
+        content = ordered
+        page.home_order = layout.order
         page.home_region_height = quarter
     elseif view == "library" then
         local data = library_data
-        local row_size = library_options.density == "compact" and 72 or library_options.density == "large" and 116 or 88
+        local row_size = library_options.density == "compact" and 64 or library_options.density == "large" and 96 or 76
         local count = math.max(1, math.floor(body_height / px(row_size)))
         local pages = math.max(1, math.ceil(#library_entries / count))
         history_page = math.min(history_page, pages)
         page.library_page, page.library_pages = history_page, pages
         library_pager:setText(history_page .. " / " .. pages)
+        -- 页码在导航第一次测量后改变，显式丢弃父布局缓存。
+        nav:resetLayout()
+        page.library_pager = library_pager
+        page.history_page = history_page
         page.library_rows = {}
-        local row_height = math.floor(body_height / count)
+        local row_height = px(row_size)
+        page.library_capacity, page.library_row_height = count, row_height
         for i = 1, count do
             local entry = library_entries[(history_page - 1) * count + i]
             local book = entry and entry.book

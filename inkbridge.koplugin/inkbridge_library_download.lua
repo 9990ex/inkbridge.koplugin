@@ -103,7 +103,7 @@ local function destination(server, remote, root)
     return nil, "同名文件过多，请整理本地目录。"
 end
 
-function Download.start(plugin, book, root, done, guard)
+function Download.start(plugin, book, root, done, guard, progress)
     local Library = require("inkbridge_library")
     local WebDAV = require("inkbridge_webdav")
     local lfs = require("libs/libkoreader-lfs")
@@ -140,17 +140,21 @@ function Download.start(plugin, book, root, done, guard)
         end
         return true
     end
+    local function report(bytes, total)
+        if active and not stopping and progress and valid() then progress(bytes, total) end
+    end
     Download.running = true
     UI:nextTick(function()
         if not active then return end
         if not valid() then finish(false, "书库目标已变化，已取消下载。") return end
         local called = pcall(function()
-            cancel_worker = require("inkbridge_download_worker").start(function()
+            cancel_worker = require("inkbridge_download_worker").start(function(report_progress)
                 local result
                 WebDAV.download_file(Library.client(plugin, server), remote.path, stage,
                     function(ok, message) result = { ok, message } end,
                     { size = remote.item and remote.item.filesize, deadline = deadline,
-                        valid = function() return time.now() < deadline end })
+                        valid = function() return time.now() < deadline end, progress = report_progress,
+                        flush_progress = true })
                 if not result then return false, "网络调度未执行，请联网后重试。" end
                 return result[1], result[2]
             end, function(ok, message)
@@ -190,7 +194,8 @@ function Download.start(plugin, book, root, done, guard)
                     finish(true, "已下载到：\n" .. file)
                 end)
                 if not handled then finish(false, "下载结果处理失败，请刷新书库核对。") end
-            end, { deadline = deadline, valid = valid })
+            end, { deadline = deadline, valid = valid, stage_path = stage,
+                total_bytes = remote.item and tonumber(remote.item.filesize), progress = progress and report })
         end)
         if not called then finish(false, "下载失败，请刷新书目后重试。") end
     end)

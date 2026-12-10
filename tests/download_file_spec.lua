@@ -12,7 +12,7 @@ for _, name in ipairs({ "infomessage", "confirmbox", "buttondialog" }) do
     package.loaded["ui/widget/" .. name] = {}
 end
 package.loaded["util"] = { urlEncode = function(value) return value end }
-local now, exists, scenario, bytes, closes, requests, resets, sink_calls
+local now, exists, scenario, bytes, closes, requests, resets, sink_calls, progress_bytes
 package.loaded["ui/time"] = { now = function() return now end, s = function(n) return n end }
 package.loaded["libs/libkoreader-lfs"] = { symlinkattributes = function() return exists end }
 package.loaded["socketutil"] = {
@@ -24,6 +24,7 @@ package.loaded["socket.http"] = { request = function(request)
     check("整书请求仅GET", request.method == "GET")
     if scenario == "exception" then error("网络异常") end
     for _, chunk in ipairs(scenario == "oversize" and { "abc", "def", "ghi" } or { "abc" }) do
+        now = now + 1
         sink_calls = sink_calls + 1
         if scenario == "timeout" then now = 20 end
         local ok = request.sink(chunk)
@@ -51,15 +52,21 @@ local function run(kind, size, path)
     if kind == "exists" then exists = { mode = "file" } end
     local result, callbacks
     callbacks = 0
+    progress_bytes = 0
     WebDAV.download_file(plugin, path or "books/test.txt", "stage", function(...)
         result = { ... }; callbacks = callbacks + 1
-    end, { size = size, deadline = 10, valid = function() return kind ~= "cancel" end })
+    end, { size = size, deadline = 10, valid = function() return kind ~= "cancel" end,
+        progress = function(received, total)
+            check("进度只报告已写入且未超限字节", received == bytes and (not total or received <= total))
+            progress_bytes = received
+        end })
     check("只回调一次 " .. kind, callbacks == 1)
     check("恢复共享provider配置 " .. kind, provider.base == original_base)
     return result
 end
 local result = run("success", 3)
 check("完整下载返回ETag并关闭文件", result[1] and result[3] == '"v1"' and bytes == 3 and closes == 1 and resets == 1)
+check("成功下载报告全部字节", progress_bytes == 3)
 result = run("oversize", 3)
 check("超出书目大小前停止写盘", not result[1] and bytes == 3 and sink_calls == 2 and closes == 1)
 for _, kind in ipairs({ "transport", "exception", "http", "write", "close", "length", "timeout" }) do

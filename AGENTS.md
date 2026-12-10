@@ -4,15 +4,23 @@
 手动同步阅读位置。动手前请先读 [`DEVELOPMENT.md`](DEVELOPMENT.md)（含目录结构、验证方法、
 已修复清单、已知精度上限）。
 
-## 当前开发基线（2026-12-10，0.3.48-alpha）
+## 当前开发基线（2026-12-10，0.3.55-alpha）
+
+- 0.3.55-alpha首页/书库密度联动、首页三模块上移、横排紧凑导航、固定书库行高与页码布局缓存更新。完整WSL23组2738断言通过；真实WSL 605×921书库紧凑9行、标准7行、宽松5行，P7/KPW6本版尚未实测。书库逐步向文件管理器靠拢为后续方向。
+
+- 0.3.52-alpha 经 P7 / Android 14 / KOReader v2026.07.1 实机复现并修复link返回EACCES(13)未走兼容复制的问题；实机保存、内容回读、已有目标拒绝通过。全量23组2713断言通过。
+
+- 0.3.51-alpha 增加不支持原子重命名和硬链接的存储兼容保存：独占创建、64KB分块复制，不覆盖已有目标，失败清理。复制期间目标可见，强制退出可能留下半成品。23组2710断言通过；Android尚未实机验证。
+
+- 0.3.50-alpha 增加下载百分比、进度条、已下载量和速度，兼容 Android 同步路径与非 Android 子进程路径，每秒最多刷新一次。全量 23 组、2682 条断言通过；新增界面未做实体设备验证。
 
 - 用户指定的 `releases/交付包/inkbridge.moon.koplugin-v0.3.44-alpha.zip` 已随 0.3.45-alpha 提交 `2758ef3` 导入。该版修复下载超额写盘，更新完整文件名断言，并补齐三个下载 spec。
-- 当前版本 0.3.48-alpha，包含首页原生退出和重启、关书上传后跳过历史清理、上传耗时提示与云端更新提示修正。
+- 0.3.48-alpha 包含首页原生退出和重启、关书上传后跳过历史清理、上传耗时提示与云端更新提示修正。
 - 完整导入收据、备份位置及验证边界见工作区根 `.opencode/inkbridge-handoff.md` 顶部。不要套用其他工作区的测试结论。
 
 ## 硬性要求
 
-1. **改任何 Lua 代码后必须跑完整回归测试**（2630 条断言，用桩替换 KOReader 的界面/网络模块，
+1. **改任何 Lua 代码后必须跑完整回归测试**（当前2738条断言，用桩替换 KOReader 的界面/网络模块，
    **不需要设备**）：
 
    ```bash
@@ -21,16 +29,16 @@
      luajit tests/moonsync_spec.lua   # 463 条  静读天下互通（条件写入、备份、传输失败、平台、目录、字符坐标及书籍身份守卫）
    luajit tests/update_spec.lua          #  59 条  版本比较、release 解析与安装包校验
     luajit tests/update_install_spec.lua  #  66 条  ZIP 拒绝、事务替换、失败恢复、Moon备份迁移及二次解压完整性
-    luajit tests/fileio_spec.lua          #  51 条  临时写入、关闭失败、POSIX/Windows 替换、回滚及备份保护
-    luajit tests/download_file_spec.lua   #  45 条  整书流式GET、超额即停、传输和写入失败、大小核验与关闭
-    luajit tests/library_download_spec.lua # 33 条  下载编排、来源绑定和远端更新、下载后记录身份、取消超时、同名与符号链接保护
-    luajit tests/download_worker_spec.lua #  30 条  子进程轮询、取消超时、目标变化、异常与单次完成
+     luajit tests/fileio_spec.lua          #  82 条  临时写入、关闭失败、替换回滚、独占复制、EACCES兼容、已有文件保护、短写零写和半成品清理
+     luajit tests/download_file_spec.lua   #  52 条  整书流式GET、进度、超额即停、传输和写入失败、大小核验与关闭
+     luajit tests/library_download_spec.lua # 36 条  下载编排、进度透传、来源绑定和远端更新、下载后记录身份、取消超时、同名与符号链接保护
+     luajit tests/download_worker_spec.lua #  64 条  子进程与Android进度、弹窗节流和关闭、取消超时、目标变化、异常与单次完成
      luajit tests/webdav_spec.lua          # 470 条  WebDAV 调度、配置隔离、重复请求保护、条件删除、跨书及迟到跳转守卫、同步预览与 UI 生命周期
      luajit tests/main_spec.lua            # 246 条  主流程、桥墨平级页签与顺序、设备名、状态页、更新流程、远端目标隔离、清理完整预检及手动彩屏开关
    luajit tests/menu_spec.lua            #  33 条  原生下拉圆形图标、透明背景、间距、去除黑色反馈、动作委托、页签隔离、窄屏与DPI、配置刷新、子菜单返回
    luajit tests/rebuild_spec.lua         # 125 条  正文保留、章节识别与误判防护、卷层级、脚本内容、spine、打包回读、失败清理、取消、新副本身份、实际进度与节流
    luajit tests/state_spec.lua           #  84 条  位置记录、共享文件模块写入、首页章节不进入同步载荷
-    luajit tests/home_spec.lua            # 199 条  首页书库对齐、完整文件名和格式、统一记录卡片、章节摘要、逐条确认删除、关闭返回、元信息入口、分页与生命周期
+    luajit tests/home_spec.lua            # 215 条  首页书库密度、模块排序、触控高度、完整文件名、记录卡片、分页一致性及生命周期
       luajit tests/home_sync_spec.lua       #  64 条  首页只读补全、完整身份、限量、去重、离线、超时后队列取消、强ETag批删、目标变化、异常恢复及大量历史让出UI
      luajit tests/library_spec.lua         #  54 条  本地及WebDAV递归扫描、服务器身份、目标变化、文件夹层级、排序及逐条删除守卫
    luajit tests/calendar_spec.lua        #  23 条  离线农历、公农历对照、闰月、非法日期及支持边界

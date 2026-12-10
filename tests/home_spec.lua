@@ -260,16 +260,16 @@ check("首页使用当前文件名而非内部旧标题", findText(page[1], "rea
     and findText(page[1], "主书名") == nil)
 check("首页元数据读取禁止打开文档", metadata_readonly)
 check("正在阅读独立只展示一本", #page.book_sections == 1 and page.view == "reading")
-check("首页按四个区域分配且中间放三次阅读", #page.home_regions == 4
-    and page.home_region_height == math.floor((721 - 48 - 96) / 3)
+check("首页收紧时钟并保留三次阅读", #page.home_regions == 4
+    and page.home_region_height == math.floor((721 - 32 - 56 - 144) / 2)
     and #page.book_sections[1].record_rows == 3)
 check("首页第一段显示离线农历", findText(page.home_regions[1], require("inkbridge_calendar").format()) ~= nil)
 local reading_metrics = page.layout_metrics
-check("首页底部导航使用固定96高度", page.navigation.dimen.h == 96
-    and reading_metrics.navigation_y == 721 - 24 - 96)
-check("首页导航按钮统一88高度", button("正在阅读").height == 88 and button("书库").height == 88 and button("设置").height == 88)
-check("首页卡片宽度与页面内容边界一致", page.home_regions[2].dimen.w == 454 - 48
-    and page.home_regions[3].dimen.w == 454 - 48)
+check("首页底部导航压缩至56高度", page.navigation.dimen.h == 56
+    and reading_metrics.navigation_y == 721 - 16 - 56)
+check("首页导航保留48高度触控区", button("正在阅读").height == 48 and button("书库").height == 48 and button("设置").height == 48)
+check("首页卡片宽度与页面内容边界一致", page.home_regions[2].dimen.w == 454 - 32
+    and page.home_regions[3].dimen.w == 454 - 32)
 check("没有章节信息时明确占位", findText(page.content, "章节未记录") ~= nil)
 check("最新摘录留在首页", findText(page.content, "真实采集的正文片段") ~= nil)
 check("三条记录全部直显不再折叠", findText(page.content, "较早的同步正文") ~= nil
@@ -508,7 +508,7 @@ Home.instance:leave()
 buttons = {}; Home.show(plugin, "library", 1, data)
 Home.instance.book_overflow[1].callback()
 check("书库与首页导航具有同一基线和高度", Home.instance.layout_metrics.navigation_y == reading_metrics.navigation_y
-    and Home.instance.navigation.dimen.h == 96 and button("书库").height == 88)
+    and Home.instance.navigation.dimen.h == 56 and button("书库").height == 48)
 check("书库动作按钮统一48高度", button("本地").height == 48 and button("文件夹").height == 48
     and button("列表调整").height == 48 and Home.instance.book_overflow[1].height == 48)
 check("书籍三点菜单是独立的48像素触控区", Home.instance.book_overflow[1].width == 48
@@ -711,6 +711,53 @@ check("异书身份不能补入章节选段", not History.storePreviews("real.ep
 History.remove_record("real.epub", "id", current_records[1])
 check("迟到的预览不会复活已删除记录", not History.storePreviews("real.epub", "id", { current_records[1] },
     { preview_result[1] }, "file-stamp"))
+
+local Library = require("inkbridge_library")
+local saved_view_options = values[Library.VIEW_KEY]
+values[Library.VIEW_KEY] = nil
+Home.setLayout("invalid", { "older", "older", "invalid" })
+local normalized = Home.layoutOptions()
+check("损坏布局配置补全且不重复模块", normalized.density == "normal"
+    and table.concat(normalized.order, ",") == "older,clock,latest")
+Home.setLayout("compact", { "latest", "clock", "older" })
+buttons = {}; Home.show(plugin)
+page = Home.instance
+check("首页模块顺序真正应用到控件树", page.content[1] == page.home_regions[2]
+    and page.content[2] == page.home_regions[1] and page.content[3] == page.home_regions[3])
+check("紧凑模式保存间距且保留触控高度", page.layout_metrics.padding == 12
+    and page.layout_metrics.navigation_height == 52 and button("设置").height >= 48)
+button("设置").callback()
+local settings_panel = shown[#shown]
+settings_panel.buttons[4][1].callback()
+check("首页设置提供布局入口", shown[#shown].title == "界面布局")
+shown[#shown].buttons[5][1].callback()
+check("上移操作重建页面且顺序持久化", Home.layoutOptions().order[2] == "older"
+    and Home.instance.content[2] == Home.instance.home_regions[3])
+button("设置").callback()
+shown[#shown].buttons[4][1].callback()
+shown[#shown].buttons[2][1].callback()
+check("整体密度同步更新书库行密度", Home.layoutOptions().density == "normal"
+    and Library.viewOptions().density == "normal")
+Home.instance:leave()
+values[Library.VIEW_KEY] = nil
+local capacities = {}
+for _, density in ipairs({ "compact", "normal", "large" }) do
+    Home.setLayout(density, { "clock", "latest", "older" })
+    buttons = {}; Home.show(plugin, "library", 999, data)
+    page = Home.instance
+    capacities[density] = page.library_capacity
+    check(density .. "书库页码显示与截断后的实际页一致", page.library_pager.text
+        == page.library_page .. " / " .. page.library_pages
+        and page.library_page == page.library_pages and page.history_page == page.library_page)
+    check(density .. "书库末页无重复丢失", #page.library_rows
+        == #library_books - (page.library_pages - 1) * page.library_capacity)
+    check(density .. "书库行高不均摊剩余空白", page.library_row_height
+        == (density == "compact" and 64 or density == "large" and 96 or 76))
+    page:leave()
+end
+check("紧凑书库比宽松显示更多行", capacities.compact > capacities.large)
+Home.setLayout("normal", { "clock", "latest", "older" })
+values[Library.VIEW_KEY] = saved_view_options
 
 print(string.format("合计：%d 通过，%d 失败", passed, failed))
 os.exit(failed == 0 and 0 or 1)

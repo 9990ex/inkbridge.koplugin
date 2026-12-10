@@ -2,6 +2,7 @@
 local Rebuild = require("inkbridge_rebuild")
 local Preview = { VERSION = 1 }
 local MAX_EXCERPT = 220
+local STEP_DELAY = 0.05
 
 local function compact(text) return Rebuild.normalize_text(text):gsub("%s+", "") end
 local function short(text, count)
@@ -139,6 +140,7 @@ function Preview.start(book, callback, deps)
     local identify = deps.identify or require("inkbridge_state").book_id
     local stamp = Preview.stamp(book.file, lfs)
     local active, archive, initialized, spine, read, index, txt = true, nil, false, nil, nil, 0, nil
+    local step
     local analyzer = Preview.analyzer(book.records)
     local function close()
         if archive then pcall(function() archive:close() end); archive = nil end
@@ -146,6 +148,7 @@ function Preview.start(book, callback, deps)
     local function finish(ok, result)
         if not active then return end
         active = false
+        UI:unschedule(step)
         close()
         callback(ok, result, stamp)
     end
@@ -175,7 +178,9 @@ function Preview.start(book, callback, deps)
         end
         spine = Rebuild.inspect(read)
     end
-    local step
+    -- nextTick 会让 UIManager 在读取输入前继续耗尽任务队列，整本书期间无法点击。
+    -- 每批完成后留出实际等待间隔，确保进入输入轮询；取消时移除尚未执行的批次。
+    local function schedule() UI:scheduleIn(STEP_DELAY, step) end
     step = function()
         if not active then return end
         local ok, err = pcall(function()
@@ -190,12 +195,12 @@ function Preview.start(book, callback, deps)
                     index = last + 1
                 end
                 analyzer:feed(items)
-                if index <= #txt then UI:nextTick(step); return end
+                if index <= #txt then schedule(); return end
             else
                 index = index + 1
                 if spine[index] then
                     analyzer:feed(Rebuild.paragraphs(read(spine[index])))
-                    UI:nextTick(step)
+                    schedule()
                     return
                 end
             end
@@ -205,8 +210,8 @@ function Preview.start(book, callback, deps)
         end)
         if not ok then finish(false, tostring(err)) end
     end
-    UI:nextTick(step)
-    return function() active = false; close() end
+    schedule()
+    return function() active = false; UI:unschedule(step); close() end
 end
 
 return Preview
