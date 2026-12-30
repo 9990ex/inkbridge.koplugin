@@ -1,0 +1,16 @@
+# 本地工具数据与生成物
+/.opencode/
+/releases/
+__pycache__/
+*.pyc
+*.log
+*.zip
+
+# ── 编辑器 / 系统垃圾 ────────────────────────────────────────
+.vscode/
+# VS Code 工作区文件里写着本地目录引用,对公开仓库的使用者没有意义
+*.code-workspace
+*.tmp
+*.bak
+Thumbs.db
+desktop.ini
