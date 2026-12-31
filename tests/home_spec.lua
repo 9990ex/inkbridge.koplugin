@@ -212,7 +212,7 @@ package.preload.inkbridge_webdav = function() return {
 local native_homes, native_arg = 0
 local native_menu_swipes, native_menu_taps = 0, 0
 local metadata_readonly = true
-local plugin = { ui = { menu = {
+local plugin = { version = require("_meta").version, ui = { menu = {
     onTapShowMenu = function(_, ges)
         if ges.pos then native_menu_taps = native_menu_taps + 1; return true end
     end,
@@ -227,7 +227,10 @@ end }, onHome = function(_, arg)
     native_homes = native_homes + 1; native_arg = arg; return "native-home"
 end }, _sync_menu = function() return {} end, _display_menu = function() return {} end,
     web_admin = function(self, refresh) self.refresh_books = refresh end,
-    _about_menu = function(_, only) assert(only); return {} end }
+    _dashboard_menu = function() return {} end,
+    show_sync_status = function(self) self.status_calls = (self.status_calls or 0) + 1 end,
+    check_update = function(self) self.update_calls = (self.update_calls or 0) + 1 end,
+    _about_menu = function() return {} end }
 Home.attach(plugin)
 check("默认不抢启动", #next_ticks == 0)
 check("关闭首页时保留原生Home返回值", plugin.ui:onHome("original") == "native-home")
@@ -341,17 +344,29 @@ check("设置打开暂停时钟", scheduled[page.tick] == nil)
 UI:close(shown[#shown])
 check("关闭设置恢复时钟", scheduled[page.tick] ~= nil)
 button("设置").callback()
-check("设置提供文件管理器入口", shown[#shown].buttons[1][1].text == "文件管理器")
-shown[#shown].buttons[3][1].callback()
+check("首页设置直接显示版本", shown[#shown].title == "墨桥设置 · v" .. plugin.version)
+for i, name in ipairs({ "界面布局", "启动或关书时显示首页", "阅读显示", "锁屏看板", "同步设置",
+    "同步状态", "文件管理器", "Web 后台", "检查更新", "关于墨桥" }) do
+    check("设置按用途配对：" .. name, shown[#shown].buttons[i][1].text == name)
+end
+shown[#shown].buttons[5][1].callback()
 check("同步设置使用独立图标菜单", shown[#shown].material and shown[#shown].title == "同步设置")
 check("设置子菜单保留首页并暂停时钟", Home.instance == page and scheduled[page.tick] == nil)
 shown[#shown]:onClose()
-check("设置子菜单返回设置图标面板", shown[#shown].material and shown[#shown].title == "墨桥设置")
-for _, item in ipairs({ {5, "阅读显示"}, {7, "更新设置"} }) do
+check("设置子菜单返回设置图标面板", shown[#shown].material and shown[#shown].title == "墨桥设置 · v" .. plugin.version)
+for _, item in ipairs({ {1, "界面布局"}, {3, "阅读显示"}, {4, "锁屏看板"}, {10, "关于墨桥"} }) do
     shown[#shown].buttons[item[1]][1].callback()
     check("设置直达" .. item[2], shown[#shown].title == item[2] and not scheduled[page.tick])
     shown[#shown]:onClose()
+    check(item[2] .. "返回原设置", shown[#shown].title == "墨桥设置 · v" .. plugin.version)
 end
+check("查看版本不会联网", not plugin.update_calls and not plugin.status_calls)
+shown[#shown].buttons[6][1].callback()
+check("同步状态只打开一次", plugin.status_calls == 1 and not plugin.update_calls)
+button("设置").callback()
+shown[#shown].buttons[9][1].callback()
+check("检查更新直接调用一次", plugin.update_calls == 1 and scheduled[page.tick] ~= nil)
+button("设置").callback()
 local web = shown[#shown].buttons[8][1]
 check("首页设置提供 Web 后台", web.text == "Web 后台")
 web.callback()
@@ -1200,13 +1215,15 @@ check("紧凑模式保存间距且保留触控高度", page.layout_metrics.paddi
     and page.layout_metrics.navigation_height == 48 and page.tabs.reading.height >= 48)
 button("设置").callback()
 local settings_panel = shown[#shown]
-settings_panel.buttons[4][1].callback()
+settings_panel.buttons[1][1].callback()
 check("首页设置提供布局入口", shown[#shown].title == "界面布局")
-shown[#shown].buttons[5][1].callback()
+check("布局先选密度和恢复默认，再成对调整模块", shown[#shown].buttons[4][1].text == "恢复默认布局"
+    and shown[#shown].buttons[6][1].text == "上移「较早记录」")
+shown[#shown].buttons[6][1].callback()
 check("上移操作重建页面且顺序持久化", Home.layoutOptions().order[2] == "older"
     and Home.instance.content[2] == Home.instance.home_regions[3])
 button("设置").callback()
-shown[#shown].buttons[4][1].callback()
+shown[#shown].buttons[1][1].callback()
 shown[#shown].buttons[2][1].callback()
 check("整体密度同步更新书库行密度", Home.layoutOptions().density == "normal"
     and Library.viewOptions().density == "normal")

@@ -1130,7 +1130,7 @@ function Home.show(plugin, view, history_page, library_data, previous_list)
         end
     end
 
-    local function layoutSettings()
+    local function layoutSettings(back)
         page:stopClock()
         local function apply(density, order, update_list)
             Home.setLayout(density, order)
@@ -1146,9 +1146,12 @@ function Home.show(plugin, view, history_page, library_data, previous_list)
             rows[#rows + 1] = {{ text = choice[2], selected = layout.density == density,
                 callback = function() UIManager:close(dialog); apply(density, layout.order, true) end }}
         end
+        rows[#rows + 1] = {{ text = "恢复默认布局", callback = function()
+            UIManager:close(dialog); apply("normal", { "clock", "latest", "older" }, true)
+        end }}
         for index = 1, #layout.order - 1 do
             local position = index
-            rows[#rows + 1] = {{ text = labels[layout.order[index + 1]] .. "上移", icon = "chevron.up",
+            rows[#rows + 1] = {{ text = "上移「" .. labels[layout.order[index + 1]] .. "」", icon = "chevron.up",
                 callback = function()
                     local order = { unpack(layout.order) }
                     order[position], order[position + 1] = order[position + 1], order[position]
@@ -1156,11 +1159,7 @@ function Home.show(plugin, view, history_page, library_data, previous_list)
                     apply(layout.density, order)
                 end }}
         end
-        rows[#rows + 1] = {{ text = "恢复默认", callback = function()
-            UIManager:close(dialog); apply("normal", { "clock", "latest", "older" }, true)
-        end }}
-        rows[#rows + 1] = {{ text = "返回", callback = function() UIManager:close(dialog) end }}
-        dialog = ButtonDialog:new{ title = "界面布局", list = true, buttons = rows,
+        dialog = ButtonDialog:new{ title = "界面布局", list = true, buttons = rows, back = back,
             subtitle = "密度应用于首页和书库；模块顺序仅应用于首页。" }
         local original_close = dialog.onCloseWidget
         function dialog:onCloseWidget()
@@ -1188,39 +1187,39 @@ function Home.show(plugin, view, history_page, library_data, previous_list)
                 end)
             end }
         end
+        -- 两栏按行配对，窄屏按相同顺序折成一列。标题只读已加载插件的版本。
         dialog = ButtonDialog:new{
-            title = "墨桥设置", list = true,
+            title = "墨桥设置 · v" .. plugin.version, list = true,
             buttons = {
+                {{ text = "界面布局", icon = "appbar.pageview", callback = function()
+                    UIManager:close(dialog)
+                    layoutSettings(function() if Home.instance == page then settings() end end)
+                end }},
+                {{ text = "启动或关书时显示首页", icon = "home", checked_func = function() return G_reader_settings:readSetting(Home.AUTO) end,
+                    callback = function()
+                        Home.setAuto(not G_reader_settings:readSetting(Home.AUTO))
+                        UIManager:close(dialog)
+                    end }},
+                { submenu("阅读显示", "book.opened", function() return plugin:_display_menu() end) },
+                { submenu("锁屏看板", "appbar.pageview", function() return plugin:_dashboard_menu() end) },
+                { submenu("同步设置", "appbar.settings", function() return plugin:_sync_menu() end) },
+                {{ text = "同步状态", icon = "cre.render.reload", callback = function()
+                    UIManager:close(dialog); plugin:show_sync_status()
+                end }},
                 {{ text = "文件管理器", callback = function()
                     UIManager:close(dialog)
                     page:leave()
                     local FileManager = require("apps/filemanager/filemanager")
                     if not FileManager.instance then FileManager:showFiles() end
                 end }},
-                {{ text = (G_reader_settings:readSetting(Home.AUTO) and "✓ " or "") .. "启动／关书后进入首页",
-                    setting_text = "启动／关书后进入首页", icon = "home", checked_func = function() return G_reader_settings:readSetting(Home.AUTO) end,
-                    callback = function()
-                        Home.setAuto(not G_reader_settings:readSetting(Home.AUTO))
-                        UIManager:close(dialog)
-                        page.tick()
-                    end }},
-                { submenu("同步设置", "wifi", function() return plugin:_sync_menu() end) },
-                {{ text = "界面布局", icon = "appbar.pageview", callback = function()
-                    UIManager:close(dialog); layoutSettings()
+                {{ text = "Web 后台", icon = "wifi", help_text = "扫码后在手机网页传书或修改 WebDAV 配置", callback = function()
+                    UIManager:close(dialog); webAdmin()
                 end }},
-                { submenu("阅读显示", "book.opened", function() return plugin:_display_menu() end) },
                 {{ text = "检查更新", icon = "cre.render.reload", callback = function()
                     UIManager:close(dialog)
                     plugin:check_update()
                 end }},
-                { submenu("更新设置", "appbar.tools", function() return plugin:_about_menu(true) end) },
-                {{ text = "Web 后台", icon = "wifi", callback = function()
-                    UIManager:close(dialog); webAdmin()
-                end }},
-                {{ text = "使用说明", callback = function()
-                    UIManager:show(InfoMessage:new{ text = "书库默认读取本地文件夹，可在顶部切换 WebDAV；两种目录分别保存。扫描含最多五层子目录，本地浏览无需联网。点击书名直接阅读，点击记录查看书籍详情；云端记录需手动读取，删除只针对选中的单条记录。\n正在阅读页提供最近一本书的快捷入口。\n静读天下仅保留当前进度，未采集的历史无法凭空恢复。点击摘录需全文唯一命中并确认。" })
-                end }},
-                {{ text = "关闭", callback = function() UIManager:close(dialog); page.tick() end }},
+                { submenu("关于墨桥", "info", function() return plugin:_about_menu() end) },
             },
         }
         -- 用物理返回键关闭对话框时也恢复时钟；重复调度先取消旧定时器。

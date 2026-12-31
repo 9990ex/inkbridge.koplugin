@@ -1,0 +1,49 @@
+*{box-sizing:border-box}
+body{font:19px/1.85 "Microsoft YaHei",sans-serif;color:#142524;margin:0;background:#eff4f3;overflow-wrap:anywhere}
+section{background:white;margin:1em auto;max-width:46em;padding:2em;border-radius:12px}
+h1,h2,h3,strong{color:#083f39}
+h1,h2,h3{line-height:1.45;margin:.8em 0 .4em}
+h1,h2{font-size:1.5em}
+h3{font-size:1.12em}
+a{color:#085b54;text-underline-offset:4px}
+p{margin:.6em 0}
+
+li{margin:.38em 0}
+ol,ul{padding-left:1.55em}
+
+li::marker{font-weight:bold;color:#12544e}
+blockquote{background:#fff4de;color:#432b00;padding:.2em .85em;margin:.9em 0;border-left:.25em solid #9f5804}
+code{font:1em Consolas,"Microsoft YaHei";background:#edf3f2}
+img{display:block;max-width:100%;margin:auto;border:1px solid #abbcb9}
+header,footer{display:flex;align-items:center;justify-content:space-between;font-size:.85em;color:#325450;letter-spacing:.04em}
+header{border-bottom:2px solid #17544c;padding-bottom:.5em}
+footer{border-top:1px solid #aec4c1;margin-top:1.5em;padding-top:.5em}
+#top ul{list-style:none;padding:0}
+#top li a{display:block;padding:.16em 0}
+#top li{border-bottom:1px solid #d4e2df;margin:0}
+#top li:last-child{border:0}
+@media screen and (max-width:680px){body{font-size:18px}
+section{padding:1em;margin:.4em 0}
+h2{font-size:1.32em}
+}
+
+@page{size:A4;margin:0}
+@media print{body{background:white;print-color-adjust:exact;-webkit-print-color-adjust:exact}
+section{margin:0;max-width:none;height:296.7mm;position:relative;padding:12mm 15mm 0;break-before:page}
+section:first-child{break-before:auto}
+article{font-size:18px;line-height:1.64}
+h1,h2{margin:.42em 0;font-size:1.42em}
+h3{margin:.64em 0 .22em}
+p,li{margin:.35em 0}
+ul,ol{margin:.4em 0}
+img{max-height:var(--pic,255px);max-width:95%}
+blockquote{margin:.5em 0}
+footer{position:absolute;bottom:9mm;left:15mm;right:15mm}
+footer,header{font-size:14px}
+#top article{line-height:1.56}
+#top li a{padding:.12em 0}
+#top h1{font-size:1.75em}
+#s06 img{max-height:calc(var(--pic,255px)*.66)}
+#s18 img{max-height:235px;float:right;margin:0 0 .5em 1em}
+a{text-decoration:none}
+}

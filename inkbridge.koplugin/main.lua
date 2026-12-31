@@ -30,6 +30,7 @@ local Life = require("inkbridge_lifecycle")
 -- extend{} 会创建一个可以接收 KOReader 生命周期事件的插件类。
 local InkBridge = WidgetContainer:extend{}
 InkBridge.name = "inkbridge"
+InkBridge.version = Meta.version
 InkBridge._background_history = true
 
 -- 文件管理器和阅读器共用一个看板会话。默认启动时不加载看板模块。
@@ -1044,35 +1045,21 @@ function InkBridge:show_sync_status()
     show(table.concat(lines, "\n"))
 end
 
--- 一个云同步后端内部:它自己的连接设置 + 借它同步的各个阅读器目录。
--- 注意:「墨桥同步目录」是**整个**选服务器+选目录;只有一台服务器时,
--- KOReader 的云存储列表里本来就只有一项,用户点一下也就进目录了(见 README 说明)。
-function InkBridge:_webdav_menu()
+-- 平台与目录、TXT 设置与手动选档各占一行。每次打开都重新读取平台。
+function InkBridge:_reader_sync_menu()
     local plat = Moonsync.get_platform()
     local usable = plat.status == "ok"
     return {
-        { text = "墨桥同步目录",
-          help_text = "墨桥进度存放的目录（配了多台服务器时先选服务器）",
-          callback = function() WebDAV.pick_server(self) end },
-        -- 兼容平台放在目录上面:它决定了下面那个目录是"哪一家"的。
-        { text = "兼容平台",
+        { text = "兼容平台", icon = "book.opened",
           help_text = "当前：" .. plat.name,
           sub_item_table_func = function() return self:_platform_menu() end },
         { text = (plat.short or plat.name) .. "同步目录",
           help_text = usable
-              and "用 KOReader 的云浏览器选：点进目录，**长按**要用的那一层再确认"
+              and "在 KOReader 云存储中进入目标文件夹，长按「选择当前文件夹」并确认。"
               or Moonsync.platform_reason(plat, false),
           enabled_func = function() return usable end,
           callback = function() self:set_moon_dir() end },
-        -- 手动选文件不是"高级功能",而是自动认不出时的**唯一出路**,
-        -- 所以和目录摆在一起,不藏进高级选项。
-        { text = "手动选择进度文件",
-          help_text = "自动找不到时从目录里挑一份（只读文件名，不耗下载额度）",
-          enabled_func = function() return usable end,
-          callback = function()
-              Moonsync.pick_po(self, function(name) Moonsync.import_named(self, name) end)
-           end },
-        { text = "TXT 坐标设置",
+        { text = "TXT 设备与缩进", icon = "appbar.typeset",
           help_text = "须与 Moon+ 的设备类型和段落缩进一致；仅支持中文模式，关闭删除多余空行、姓名替换与繁简转换。",
           enabled_func = function() return usable end,
           sub_item_table_func = function()
@@ -1086,11 +1073,17 @@ function InkBridge:_webdav_menu()
                       end,
                       callback = function()
                           Moonsync.set_txt_profile(profile.id)
-                          show("TXT 坐标：" .. profile.name .. "。请确认 Moon+ 使用中文模式，关闭删除多余空行、姓名替换与繁简转换。")
+                          show("TXT 设备与缩进：" .. profile.name .. "。请确认 Moon+ 使用中文模式，关闭删除多余空行、姓名替换与繁简转换。")
                       end,
                   }
               end
-              return items
+               return items
+          end },
+        { text = "手动选择进度文件", icon = "appbar.filebrowser",
+          help_text = "找不到当前书的进度时，从同步目录中选择对应的 .po 文件。",
+          enabled_func = function() return usable end,
+          callback = function()
+              Moonsync.pick_po(self, function(name) Moonsync.import_named(self, name) end)
           end },
     }
 end
@@ -1139,12 +1132,12 @@ function InkBridge:_display_menu()
               ReadingSkin.setColorDevice(not ReadingSkin.isColorDevice(), self.ui)
               if touchmenu_instance then touchmenu_instance:updateItems() end
           end })
-    items[#items + 1] = { text = "锁屏数据看板", icon = "appbar.pageview",
-        sub_item_table_func = function()
-            dashboard = require("inkbridge_dashboard")
-            return dashboard.menu(self)
-        end }
     return items
+end
+
+function InkBridge:_dashboard_menu()
+    dashboard = require("inkbridge_dashboard")
+    return dashboard.menu(self)
 end
 
 function InkBridge:ipv6_settings()
@@ -1179,12 +1172,14 @@ function InkBridge:web_admin(refresh)
 end
 
 function InkBridge:_sync_menu()
-    local items = self:_webdav_menu()
-    local options = {
-        { text = "修改设备名称（当前：" .. tostring(self.device_label or "KOReader") .. "）", short_text = "设备名称", icon = "edit",
-          help_text = "默认自动读设备型号；两台设备同名会导致记录被当成同一台",
+    local items = {
+        { text = "墨桥同步目录", icon = "appbar.filebrowser",
+          help_text = "选择 WebDAV 服务器和用于保存墨桥进度的文件夹。",
+          callback = function() WebDAV.pick_server(self) end },
+        { text = "设备名称", icon = "edit",
+          help_text = "当前：" .. tostring(self.device_label or "KOReader") .. "。请给不同设备取不同的名字。",
           callback = function() self:set_device_label() end },
-        { text = "打开书时自动核对云端更新", setting_text = "开书时核对云端进度", icon = "cre.render.reload",
+        { text = "开书时核对云端进度", icon = "cre.render.reload",
           help_text = "只在你已经联网时检查；不会自己开 Wi-Fi",
           checked_func = function() return self:auto_check_enabled() end,
           callback = function()
@@ -1194,7 +1189,8 @@ function InkBridge:_sync_menu()
           end },
         -- 写回不在菜单里放"按钮":上传进度时会自动写(见 _sync 的成功回调)。
         -- 这里只留一个开关,因为它是**覆盖另一台设备状态**的动作。
-        { text = "上传时自动写入静读天下", setting_text = "上传时写回静读天下", icon = "move.up",
+        { text = "上传时写回静读天下", icon = "move.up",
+          help_text = "手动上传成功后，尝试更新静读天下的进度。只想读取手机进度时请关闭。",
           checked_func = function() return Moonsync.auto_enabled() end,
           callback = function()
               Moonsync.set_auto(not Moonsync.auto_enabled())
@@ -1202,27 +1198,25 @@ function InkBridge:_sync_menu()
                   .. (Moonsync.auto_enabled() and "开启。" or "关闭。"))
           end },
     }
-    for _, item in ipairs(options) do items[#items + 1] = item end
+    for _, item in ipairs(self:_reader_sync_menu()) do items[#items + 1] = item end
     items[#items+1] = { text = "IPv6 自动配置", icon = "wifi",
         help_text = "查看本机 IPv6 地址或授权 Kindle 自动配置 Wi-Fi",
         callback = function() self:ipv6_settings() end }
     return items
 end
 
-function InkBridge:_about_menu(settings_only)
-    local items = {
-        { text = "检查更新 · v" .. tostring(Meta.version or "unknown"), icon = "cre.render.reload",
-         help_text = "点击可检查更新",
+-- 首页和「桥」共用。查看版本和说明只读本地信息，点「检查更新」才联网。
+function InkBridge:_about_menu()
+    return {
+        { text = "检查更新 · v" .. Meta.version, icon = "cre.render.reload",
+          help_text = "从 GitHub Release 检查新版本。安装前会再次确认。",
           callback = function() self:check_update() end },
-       -- 下面两条是纯展示项(故意不带 callback):墨水屏性能差,
-       -- 打开浏览器不现实,把链接摆出来让用户抄写更实际。
-        { text = "GitHub 更新" },
-       { text = Update.HOMEPAGE, setting_text = "项目主页", help_text = "项目主页（不联网打开）" },
-       { text = "许可证 GPL-3.0" },
-       { text = Meta.fullname, setting_text = "版本说明" },
+        { setting_text = "使用说明", icon = "book.opened",
+          text = "续读：在「桥 → 同步设置」选择墨桥同步目录。两台设备打开同一份书，在一端上传进度，在另一端下载并核对后跳转。\n\n书库：顶部可切换本地和 WebDAV，目录分别保存，最多扫描五层子目录。本地浏览可离线使用。点击书名阅读，点击记录查看详情。\n\n进度：云端记录需要手动读取，删除只影响选中的记录。静读天下只保留当前进度。点击摘录后，正文须唯一匹配并经你确认才会跳转。" },
+        { setting_text = "项目主页", icon = "info",
+          text = Meta.fullname .. "\n\n" .. Update.HOMEPAGE .. "\n\n更新来源：GitHub Release" },
+        { setting_text = "开源许可", icon = "info", text = Meta.fullname .. "\n\n许可证：GPL-3.0" },
     }
-    if settings_only then table.remove(items, 1) end
-    return items
 end
 
 -- 检查更新。发现新版后必须由用户确认，下载、校验和替换成功后再提示重启。
@@ -1685,17 +1679,17 @@ function InkBridge:addToMainMenu(menu_items)
         text = Meta.inkbridge_title,
         sub_item_table_func = function()
             local items = {
-                { text = "上传", icon = "move.up", callback = function() self:upload_current() end },
-                { text = "下载", icon = "move.down", callback = function() self:download_current() end },
+                { text = "上传进度", icon = "move.up", callback = function() self:upload_current() end },
+                { text = "下载进度", icon = "move.down", callback = function() self:download_current() end },
                 { text = "同步状态", icon = "cre.render.reload",
                     help_text = "查看当前书、本地位置和同步目标，不联网不写入",
                     callback = function() self:show_sync_status() end },
                 { text = "同步设置", icon = "appbar.settings",
                     sub_item_table_func = function() return self:_sync_menu() end },
-                { text = "插件更新", icon = "appbar.tools",
-                    sub_item_table_func = function() return self:_about_menu() end },
                 { text = "Web 后台", icon = "wifi", help_text = "扫码后在手机网页传书或修改 WebDAV 配置",
                     callback = function() self:web_admin() end },
+                { text = "关于墨桥", icon = "info", help_text = "查看版本、检查更新和阅读使用说明",
+                    sub_item_table_func = function() return self:_about_menu() end },
             }
             if not self:_has_server() then
                 items[#items + 1] = { text = "尚未设置云同步，点此配置", _inkbridge_setup = true,
@@ -1705,7 +1699,7 @@ function InkBridge:addToMainMenu(menu_items)
         end,
     }
     menu_items.inkbridge_book = {
-        icon = "inkbridge-ink", text = "墨 · 书籍调校",
+        icon = "inkbridge-ink", text = "墨 · 阅读工具",
         sub_item_table_func = function()
             local function readerAction(module, method)
                 return function()
@@ -1722,17 +1716,17 @@ function InkBridge:addToMainMenu(menu_items)
                 end
             end
             return {
-                { text = "书籍重构", icon = "appbar.typeset",
-                    help_text = "提取纯文字、整理章节并另存 EPUB，保留原书；请先打开 EPUB 小说",
-                    callback = function() require("inkbridge_rebuild_ui").show(self) end },
-                { text = "章节跳转", icon = "appbar.navigation", enabled_func = available("toc", "onShowToc"),
+                { text = "章节目录", icon = "appbar.navigation", enabled_func = available("toc", "onShowToc"),
                     callback = readerAction("toc", "onShowToc") },
-                { text = "内容搜索", icon = "appbar.search", enabled_func = available("search", "onShowFulltextSearchInput"),
+                { text = "搜索正文", icon = "appbar.search", enabled_func = available("search", "onShowFulltextSearchInput"),
                     callback = readerAction("search", "onShowFulltextSearchInput") },
                 { text = "快速跳转", icon = "chevron.right", enabled_func = available("gotopage", "onShowGotoDialog"),
                     callback = readerAction("gotopage", "onShowGotoDialog") },
                 { text = "阅读显示", icon = "appbar.pageview",
                     sub_item_table_func = function() return self:_display_menu() end },
+                { text = "书籍重构", icon = "appbar.typeset",
+                    help_text = "提取纯文字、整理章节并另存 EPUB，保留原书；请先打开 EPUB 小说",
+                    callback = function() require("inkbridge_rebuild_ui").show(self) end },
                 { text = "首页", icon = "home", callback = function() require("inkbridge_home").show(self) end },
             }
         end,

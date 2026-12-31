@@ -8,7 +8,7 @@
 命名有两层,别混:
     包内目录  `inkbridge.koplugin/`  —— **KOReader 靠它认插件**,永远不能改。
                                         改了老用户升级时要手动删旧目录,否则两个插件同时跑。
-    发布包名  `inkbridge.moon.koplugin-v1.0.zip`，更新器按标签核对完整文件名。
+    发布包名  `inkbridge.moon.koplugin-v版本号.zip`，更新器按标签核对完整文件名。
 
 用法:
     python tools/build_release.py                 # 按 _meta.lua 的版本号出包
@@ -41,6 +41,30 @@ def read_version() -> str:
 
 def asset_name(version: str) -> str:
     return f"{ASSET_PREFIX}-v{version}.zip"
+
+
+def check_manual(version: str) -> str:
+    """打包前核对说明书、插图和首页入口，避免沿用旧版文档。"""
+    docs = REPO / "docs"
+    manual = (docs / "manual.md").read_text("utf-8")
+    readme = (REPO / "README.md").read_text("utf-8")
+    title = f"墨桥 {version} 逐项图解说明书"
+    if (
+        not manual.startswith(f"# {title}\n")
+        or f"{title}](docs/manual.md)" not in readme
+    ):
+        raise SystemExit("请对照新版菜单更新 docs/manual.md 和首页说明书入口")
+    for name in [
+        asset_name(version),
+        f"inkbridge-manual-v{version}.html",
+        f"inkbridge-manual-v{version}.pdf",
+    ]:
+        if f"/releases/download/v{version}/{name})" not in readme:
+            raise SystemExit(f"首页下载链接缺失或版本不匹配：{name}")
+    for image in re.findall(r"!\[.*?\]\(([^)]+)\)", manual):
+        if not image.startswith("images/") or not (docs / image).is_file():
+            raise SystemExit(f"说明书图片不可用：{image}")
+    return manual
 
 
 def collect():
@@ -163,6 +187,7 @@ def check(target: Path) -> int:
 
 def main() -> int:
     args = sys.argv[1:]
+    check_manual(read_version())
     target = OUT_DIR / asset_name(read_version())
     if "--check" not in args:
         target = build()

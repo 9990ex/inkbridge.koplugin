@@ -23,14 +23,15 @@ function P:init()
     later(0.8, function()
         local p = assert(ui.inkbridge, "未加载墨桥")
         if mode == "library" then
-            assert(p.fullname == "墨桥1.0; inkbridge 1.0" and p.version == "1.0", "宿主加载的名称或版本不符")
+            local title = "墨桥" .. p.version
+            assert(p.fullname == title .. "; inkbridge " .. p.version, "宿主加载的名称或版本不符")
             local items = {}
             p:addToMainMenu(items)
-            assert(items.inkbridge.text == "墨桥1.0", "页签名不符")
-            assert(p:_about_menu()[1].text == "检查更新 · v1.0", "更新菜单版本不符")
+            assert(items.inkbridge.text == title, "页签名不符")
+            assert(p:_about_menu()[1].text == "检查更新 · v" .. p.version, "更新菜单版本不符")
             -- 仅生成页面，不启动传书监听。
             local page = require("inkbridge_pairing").page({}, {nonce = "test"})
-            assert(page:find("<title>墨桥1.0 · Web 后台</title>", 1, true), "网页标题不符")
+            assert(page:find("<title>" .. title .. " · Web 后台</title>", 1, true), "网页标题不符")
         end
         local Life = require("inkbridge_lifecycle")
         -- 全新配置会显示这两条宿主提示。只在测试操作前关闭它们，保留插件产生的所有窗口。
@@ -128,7 +129,7 @@ function P:init()
                     UI:broadcastEvent(Event:new("Resume"))
                     later(1.2, function()
                         assert(stopped == 1 and not Sync.running and not Lib.busy and not Home.instance, "任务或页面复活")
-                        mark("success", "首发名称、菜单、网页标题、时钟、书库单书查询、在途休眠取消")
+                        mark("success", "当前名称、菜单、网页标题、时钟、书库单书查询、在途休眠取消")
                         UI:quit(0)
                     end)
                 end)

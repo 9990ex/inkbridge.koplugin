@@ -115,15 +115,16 @@ do
     local old_cached = PNG.cached
     PNG.cached = function() return true end
     local menu = board.menu(plugin)
-    check("默认不开启看板", not menu[1].checked_func())
+    check("先选图片再启用看板", menu[1].text == "WebDAV 图片路径" and menu[2].text == "手动获取图片" and menu[3].text == "启用锁屏看板")
+    check("默认不开启看板", not menu[3].checked_func())
     check("默认不开启定时刷新", not menu[4].checked_func())
     check("默认不接管屏保", not board.install(plugin) and screen.setup == original)
     board.suspend(); board.suspend(); board.resume()
     check("默认休眠不注册唤醒任务", added == 0 and removed == 0)
     menu[4].callback()
     check("未启用看板不能开启定时刷新", not menu[4].checked_func() and added == 0)
-    menu[1].callback()
-    check("没有首图时启用失败并保持关闭", not menu[1].checked_func() and screen.setup == original)
+    menu[3].callback()
+    check("没有首图时启用失败并保持关闭", not menu[3].checked_func() and screen.setup == original)
     for _, model in ipairs({ "KindlePaperWhite6", "KindlePaperWhite3", "Kobo", "Emulator", "Unknown" }) do
         device.model = model
         local c = { enabled = true, downloaded = 1,
@@ -145,19 +146,19 @@ do
     settings.inkbridge_dashboard = { downloaded = 1,
         target = table.concat({ plugin.server.address, "", "books", "dashboard/portrait.png" }, "\31") }
     menu = board.menu(plugin)
-    menu[1].callback()
-    check("手动开启缓存看板成功", menu[1].checked_func() and screen.setup ~= original)
+    menu[3].callback()
+    check("手动开启缓存看板成功", menu[3].checked_func() and screen.setup ~= original)
     check("开启缓存看板不顺带开启定时刷新", not menu[4].checked_func())
     menu[4].callback()
     check("缺少兼容电源接口时不启用定时刷新", not menu[4].checked_func() and added == 0)
     check("缺少接口明确提示可用缓存看板", messages[#messages]:find("可继续使用缓存看板", 1, true))
-    menu[1].callback()
-    check("手动关闭恢复屏保且清除刷新开关", not menu[1].checked_func()
+    menu[3].callback()
+    check("手动关闭恢复屏保且清除刷新开关", not menu[3].checked_func()
         and not menu[4].checked_func() and screen.setup == original)
     device.supportsScreensaver = function() return false end
     menu = board.menu(plugin)
-    menu[1].callback()
-    check("不支持宿主屏保时启用失败且不伪装成功", not menu[1].checked_func() and screen.setup == original)
+    menu[3].callback()
+    check("不支持宿主屏保时启用失败且不伪装成功", not menu[3].checked_func() and screen.setup == original)
     device.supportsScreensaver = nil
     settings.inkbridge_dashboard.enabled = true
     check("缺少屏保能力接口时安全拒绝接管", not board.install(plugin) and screen.setup == original)

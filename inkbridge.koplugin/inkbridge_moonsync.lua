@@ -52,7 +52,7 @@ function Moonsync.get_txt_profile()
     for _, profile in ipairs(Moonsync.TXT_PROFILES) do
         if profile.id == id then return profile end
     end
-    return nil, "请先在同步设置 → TXT 坐标设置中选择 Moon+ 设备和段落缩进配置"
+    return nil, "请先在「同步设置 → TXT 设备与缩进」中选择静读天下使用的设备类型和段落缩进。"
 end
 
 function Moonsync.set_txt_profile(id)

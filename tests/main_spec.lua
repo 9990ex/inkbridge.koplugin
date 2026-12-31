@@ -364,50 +364,51 @@ do
 
     last_keyvalue = nil
     plugin:show_sync_status()
-    eq("使用 KeyValuePage 展示状态", last_keyvalue and last_keyvalue.title, "墨桥1.0 · 同步状态")
+    eq("使用 KeyValuePage 展示状态", last_keyvalue and last_keyvalue.title, require("_meta").inkbridge_title .. " · 同步状态")
     eq("状态页传入相同数据", row_value(last_keyvalue and last_keyvalue.kv_pairs, "当前书籍"), "测试书")
 
     local menu_items = {}
     plugin:addToMainMenu(menu_items)
     eq("升级沿用原插件标识", InkBridge.name, "inkbridge")
-    eq("首发版本使用两段版本号", require("_meta").version, "1.0")
-    eq("插件管理显示中英文全名", require("_meta").fullname, "墨桥1.0; inkbridge 1.0")
-    eq("顶层页签显示中文名和版本", menu_items.inkbridge.text, "墨桥1.0")
+    local meta = require("_meta")
+    eq("首页使用当前插件版本", plugin.version, meta.version)
+    eq("插件管理显示中英文全名", meta.fullname, "墨桥" .. meta.version .. "; inkbridge " .. meta.version)
+    eq("顶层页签显示中文名和版本", menu_items.inkbridge.text, meta.inkbridge_title)
     local about = plugin:_about_menu()
-    eq("检查更新显示首发版本", about[1].text, "检查更新 · v1.0")
-    eq("版本说明显示中英文全名", about[#about].text, "墨桥1.0; inkbridge 1.0")
+    eq("检查更新显示当前版本", about[1].text, "检查更新 · v" .. meta.version)
+    check("项目主页显示中英文全名", about[3].text:find(meta.fullname, 1, true))
     eq("墨桥页签使用汉字桥图标", menu_items.inkbridge.icon, "inkbridge-bridge")
     eq("菜单入口不再指定工具子菜单", menu_items.inkbridge.sorting_hint, nil)
     check("墨桥保留原位下拉菜单入口", menu_items.inkbridge.callback == nil
         and type(menu_items.inkbridge.sub_item_table_func) == "function")
     local menu = menu_items.inkbridge.sub_item_table_func()
-    for i, label in ipairs({ "上传", "下载", "同步状态", "同步设置", "插件更新" }) do
+    for i, label in ipairs({ "上传进度", "下载进度", "同步状态", "同步设置", "Web 后台", "关于墨桥" }) do
         eq("下拉图标顺序" .. i, menu[i].text, label)
         check("下拉动作带有图标" .. i, type(menu[i].icon) == "string")
     end
     check("同步设置动态生成", type(menu[4].sub_item_table_func) == "function")
     local bookmenu = menu_items.inkbridge_book.sub_item_table_func()
     check("墨页签使用独立汉字图标", menu_items.inkbridge_book.icon == "inkbridge-ink")
-    for i, label in ipairs({ "书籍重构", "章节跳转", "内容搜索", "快速跳转", "阅读显示", "首页" }) do
+    for i, label in ipairs({ "章节目录", "搜索正文", "快速跳转", "阅读显示", "书籍重构", "首页" }) do
         eq("墨页签书籍操作顺序" .. i, bookmenu[i].text, label)
     end
-    eq("Web 后台统一入口", menu[6].text, "Web 后台")
-    check("阅读器不再选择用途", menu[6].callback and not menu[6].sub_item_table_func)
+    eq("桥与首页使用相同的更新项", menu[6].sub_item_table_func()[1].text, about[1].text)
+    check("阅读器直接打开 Web 后台", menu[5].callback and not menu[5].sub_item_table_func)
     check("桥页签保留首次配置提示", #menu == 6 or #menu == 7 and menu[7]._inkbridge_setup)
-    check("没有打开书时禁用章节搜索和跳转", not bookmenu[2].enabled_func()
-        and not bookmenu[3].enabled_func() and not bookmenu[4].enabled_func())
+    check("没有打开书时禁用章节搜索和跳转", not bookmenu[1].enabled_func()
+        and not bookmenu[2].enabled_func() and not bookmenu[3].enabled_func())
     local chapter_calls, search_calls, goto_calls = 0, 0, 0
     plugin.ui = { document = {}, toc = { onShowToc = function() chapter_calls = chapter_calls + 1 end },
         search = { onShowFulltextSearchInput = function() search_calls = search_calls + 1 end },
         gotopage = { onShowGotoDialog = function() goto_calls = goto_calls + 1 end } }
-    check("打开书后动态启用三个书籍入口", bookmenu[2].enabled_func()
-        and bookmenu[3].enabled_func() and bookmenu[4].enabled_func())
-    bookmenu[2].callback(); bookmenu[3].callback(); bookmenu[4].callback()
+    check("打开书后动态启用三个书籍入口", bookmenu[1].enabled_func()
+        and bookmenu[2].enabled_func() and bookmenu[3].enabled_func())
+    bookmenu[1].callback(); bookmenu[2].callback(); bookmenu[3].callback()
     check("书籍入口调用当前阅读器原生功能", chapter_calls == 1 and search_calls == 1 and goto_calls == 1)
     plugin.ui = nil
     local rebuild_plugin
     package.loaded["inkbridge_rebuild_ui"] = { show = function(p) rebuild_plugin = p end }
-    bookmenu[1].callback()
+    bookmenu[5].callback()
     check("书籍重构按需加载并接收当前插件", rebuild_plugin == plugin)
     package.loaded["inkbridge_rebuild_ui"] = nil
     local menu_tabs = {
@@ -1164,8 +1165,8 @@ do
     package.loaded["rapidjson"] = { decode = function(body)
         decoded = body
         if mode == "invalid_json" then error("bad json") end
-        return { tag_name = "v1.0", assets = {
-            { name = "inkbridge.moon.koplugin-v1.0.zip",
+        return { tag_name = "v" .. require("_meta").version, assets = {
+            { name = "inkbridge.moon.koplugin-v" .. require("_meta").version .. ".zip",
               browser_download_url = "https://example.com/update.zip" },
         } }
     end }
@@ -1182,9 +1183,9 @@ do
     eq("更新请求只读", request and request.method, "GET")
     eq("更新请求带 User-Agent", request and request.headers["User-Agent"], "inkbridge-koplugin")
     eq("更新请求带 GitHub JSON 类型", request and request.headers.Accept, "application/vnd.github+json")
-    eq("HTTP 200 的多返回值不误报网络失败", last_keyvalue and last_keyvalue.title, "墨桥1.0 · 检查更新")
+    eq("HTTP 200 的多返回值不误报网络失败", last_keyvalue and last_keyvalue.title, require("_meta").inkbridge_title .. " · 检查更新")
     eq("多个数据块完整进入 JSON 解码器", decoded, response_body)
-    eq("更新页面显示返回版本", row_value(last_keyvalue and last_keyvalue.kv_pairs, "最新版本"), "v1.0")
+    eq("更新页面显示返回版本", row_value(last_keyvalue and last_keyvalue.kv_pairs, "最新版本"), "v" .. require("_meta").version)
     eq("同版本显示已是最新", row_value(last_keyvalue and last_keyvalue.kv_pairs, "状态"), "已是最新")
     eq("同版本不显示下载地址", row_value(last_keyvalue and last_keyvalue.kv_pairs, "下载地址"), nil)
 
@@ -1350,29 +1351,31 @@ do
     eq("默认显示空复选框", menu[1].text_func(), "▢ 彩屏设备")
     check("阅读显示保留原生入口", menu[2] ~= nil)
     local old_device = package.loaded.device
-    package.loaded.device = { model = "KindlePaperWhite6" }
-    check("KPW6 显示通用看板入口", item_index(plugin:_display_menu(), "锁屏数据看板"))
-    package.loaded.device.model = "KindlePaperWhite3"
-    check("KPW3 在阅读显示中提供可选入口", item_index(plugin:_display_menu(), "锁屏数据看板"))
-    package.loaded.device.model = "Android"
-    check("Android 也显示看板入口", item_index(plugin:_display_menu(), "锁屏数据看板"))
-    package.loaded.device.model = nil
-    check("未知型号也显示看板入口", item_index(plugin:_display_menu(), "锁屏数据看板"))
+    for _, model in ipairs({"KindlePaperWhite6", "KindlePaperWhite3", "Android", "Unknown"}) do
+        package.loaded.device = { model = model }
+        check(model .. " 看板独立于正文显示", not item_index(plugin:_display_menu(), "锁屏数据看板")
+            and type(plugin._dashboard_menu) == "function")
+    end
     plugin:onSuspend(); plugin:onResume()
     check("默认浏览设置与休眠不加载看板模块", not package.loaded.inkbridge_dashboard)
     package.loaded.device = old_device
     local sync = plugin:_sync_menu()
     eq("直接选择同步目录", sync[1].text, "墨桥同步目录")
     check("同步设置不再单列扫码配置", not item_index(sync, "手机扫码配置"))
-    eq("直接打开坐标设置", sync[5].text, "TXT 坐标设置")
+    for i, label in ipairs({"墨桥同步目录", "设备名称", "开书时核对云端进度", "上传时写回静读天下",
+        "兼容平台", "静读天下同步目录", "TXT 设备与缩进", "手动选择进度文件"}) do
+        eq("同步设置按关联排列" .. i, sync[i].text, label)
+    end
+    check("写回开关与自动核对并列", sync[3].checked_func() and sync[4].checked_func())
+    check("四种 TXT 配置可达", #sync[7].sub_item_table_func() == 4)
     eq("同步设置末项显示 IPv6 自动配置", sync[9].text, "IPv6 自动配置")
     local items = {}
     plugin:addToMainMenu(items)
-    local admin = items.inkbridge.sub_item_table_func()[6]
+    local admin = items.inkbridge.sub_item_table_func()[5]
     eq("未配置时也能进后台", admin.text, "Web 后台")
     settings.inkbridge_webdav_server = { type = "webdav" }
     plugin.server = settings.inkbridge_webdav_server
-    eq("已配置时仍能进后台", items.inkbridge.sub_item_table_func()[6].text, "Web 后台")
+    eq("已配置时仍能进后台", items.inkbridge.sub_item_table_func()[5].text, "Web 后台")
     check("打开菜单不启动接收服务", not package.loaded.inkbridge_mobile)
     local opens, stops = 0, 0
     package.loaded.inkbridge_mobile = { open = function(p) if p == plugin then opens = opens + 1 end end,
@@ -1415,9 +1418,11 @@ do
     plugin:ipv6_settings(); confirm_cb()
     check('取消授权立即撤销任务',not task and not settings[v6.setting])
     v6.configure, ui.scheduleIn, ui.unschedule = configure, schedule, unschedule
-    local sources = plugin:_about_menu(true)
-    eq("更新菜单仅显示 GitHub 来源", sources[1].text, "GitHub 更新")
-    eq("更新菜单不再提供来源切换", #sources, 4)
+    local sources = plugin:_about_menu()
+    check("关于墨桥提供使用说明", sources[2].setting_text == "使用说明" and not sources[2].callback)
+    check("项目主页仅显示 GitHub 来源", sources[3].text:find(require('inkbridge_update').HOMEPAGE, 1, true)
+        and sources[3].text:find("更新来源：GitHub Release",1,true))
+    check("提供开源许可，无切换源入口", #sources == 4 and sources[4].text:find("GPL-3.0",1,true))
     -- 本组仅核对主菜单委托；真实安装/颜色/刷新由 reading_skin_spec 覆盖。
     local skin = require("inkbridge_reading_skin")
     local old_set = skin.setColorDevice

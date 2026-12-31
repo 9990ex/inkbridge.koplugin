@@ -323,12 +323,12 @@ end
 function Board.menu(plugin)
     owner = plugin or owner
     return {
-        { text = "启用锁屏看板", checked_func = function() return config().enabled == true end, callback = toggle },
         { text = "WebDAV 图片路径", callback = addressDialog },
         { text = "手动获取图片", callback = function()
             local ok, started, message = pcall(download)
             if not ok or not started then show(ok and message or "无法启动看板任务。") end
         end },
+        { text = "启用锁屏看板", checked_func = function() return config().enabled == true end, callback = toggle },
         { text = "锁屏时每小时刷新（实验）", checked_func = function() return config().hourly == true end,
           help_text = "需兼容的定时唤醒和 LIPC 电源接口，并关闭屏保图片自动旋转。会增加耗电；只用已连接的 Wi-Fi，低电量或内存不足时停止。不支持时仍可使用缓存看板。",
           callback = function()

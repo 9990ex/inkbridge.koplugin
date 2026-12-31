@@ -115,8 +115,9 @@ do
     local read_file = deps.read_file
     deps.read_file = function() return metadata end
     renamed = 0
-    ok, err = Installer.install("update.zip", "/plugins/inkbridge.koplugin", "sha256:" .. hash, "v1.0", deps)
-    check("首发元数据与 v1.0 匹配", ok and renamed == 2)
+    local version = dofile(PLUGIN_DIR .. "/_meta.lua").version
+    ok, err = Installer.install("update.zip", "/plugins/inkbridge.koplugin", "sha256:" .. hash, "v" .. version, deps)
+    check("实际元数据与当前标签匹配", ok and renamed == 2)
     renamed = 0
     ok, err = Installer.install("update.zip", "/plugins/inkbridge.koplugin", "sha256:" .. hash, "v1.0.0", deps)
     check("安装时标签须逐字匹配包内版本", not ok and err:find("版本不一致", 1, true) and renamed == 0)
